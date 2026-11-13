@@ -1,44 +1,4 @@
 (test
-  (name test_parse)
-  (libraries borge.lang borge.lib alcotest))
-
-(test
-  (name test_balance)
-  (libraries borge.lang alcotest))
-
-(test
-  (name test_dune)
-  (libraries borge.lang borge.lib alcotest))
-
-(test
-  (name test_meta)
-  (libraries borge.lib alcotest))
-(test
-  (name test_ui_db)
-  (libraries borge.lang borge.lib alcotest))
-(test
-  (name test_doc_coverage)
-  (libraries borge.lang borge.lib alcotest))
-(test
-  (name test_db_sql)
-  (libraries borge.lib alcotest))
-(test
-  (name test_ui_dream)
-  (libraries borge.lib alcotest))
-(test
-  (name test_ui_clay)
-  (libraries borge.lib alcotest))
-
-(test
-  (name test_config)
-  (libraries borge.lib alcotest unix))
-
-(test
-  (name test_drift)
-  (libraries borge.lang borge.lib alcotest unix str))
-(test
-  (name test_book_walk)
-  (libraries borge.lib unix str alcotest))
-(test
-  (name test_book_export)
-  (libraries borge.lib yojson unix str alcotest))
+ (name test_borge)
+ (deps (source_tree corpus) ../dune-project)
+ (libraries borge_lang borge_format borge_project borge_facts borge_adapters borge_rules borge_json_out borge_version alcotest yojson str))

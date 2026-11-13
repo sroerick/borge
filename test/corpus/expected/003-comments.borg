@@ -1,0 +1,14 @@
+; semicolon comment at top level
+(project corpus-comments
+ (no-inline
+ )
+ (section s
+  (* roerick note (|human authored note|) *)
+  (status planned)
+  (doc (|x|))
+  (subsection t
+   (status planned)
+   (doc (|y|))
+  )
+ )
+)

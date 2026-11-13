@@ -1,0 +1,4 @@
+(library
+ (name borge_book)
+ (modules book_structure book_print book_export book_manifest)
+ (libraries borge_lang borge_project borge_convention util str unix yojson))

@@ -1,0 +1,66 @@
+(project parity
+ (status implemented)
+ (doc (|
+    Command and behavior parity with borge 1.0, recorded 2026-11-10.
+    The 1.0 binary in the poohstack switch is the oracle for the spec
+    language and for the book artifact.
+  |))
+ (section policy
+  (status implemented)
+  (doc (|
+      A 1.0 command is ported when its behavior is deterministic,
+      file-versus-file, and free of agent or git state. Commands that
+      need a git worktree, an agent identity, a phase, or a merge are
+      absent by contract (docs/cli.borg, absent-commands).
+    |))
+ )
+ (section commands
+  (status implemented)
+  (doc (|
+      Ported in full: fmt (-o, --check, --diff, --quiet, --repair),
+      print, nodes, normalize, inline, version, book print, book export.
+
+        Ported with a smaller flag surface:
+        - balance (FILE, --verbose, --json); 1.0 also had --repair,
+          --repair-diff. Repair lives on fmt.
+        - parse (FILE, --quiet, --json); 1.0 also had --diagnostics.
+        - check as the rule packs (--rule, --quiet, --json); 1.0 also had
+          --worktree. --worktree is git/CI orchestration and stays out.
+        - drift as the OCaml rule pack (--rule, --quiet, --json); 1.0 also
+          had --strict, --verbose, --modules, --docs. --fix, --no-commit
+          and --agent are absent by contract.
+        - lint (--rule, --quiet, --json); 1.0 also had --code-doc,
+          --mechanical, --literacy.
+        - report (--quiet, --json).
+        - stats as a fact projection (--quiet, --json); 1.0 also had
+          --coverage, --literacy.
+
+      Absent by contract: plan, make, execute, generate, review,
+      commit, abort, merge, merge-queue, inbox, issue, log, diff, undo.
+    |))
+ )
+ (section divergences
+  (status implemented)
+  (doc (|
+      Recorded, intentional:
+      - Printer: value-less annotated comments print without a value
+        part; 1.0 emitted an unparseable empty verbatim marker
+        (docs/sexp.borg, printer).
+      - inline root ordering: our file walk is sorted for determinism;
+        1.0 used directory order. Tree contents match; printed order
+        can differ.
+        - book export: byte-identical to 1.0 on the borge 1.0 tree
+          (commit f01c0b9): 30 chapters, 88 code chapters, 2026-11-10.
+        - book print: PDFs byte-identical to 1.0 on the 2.0 tree
+          (448,386 bytes) and on the 1.0 tree (1,256,067 bytes), both
+          2026-11-10.
+    |))
+ )
+ (section gaps
+  (status in-progress)
+  (doc (|
+        Open parity work, in priority order:
+        - 1.0 drift --modules/--docs filters if users depend on them.
+    |))
+ )
+)

@@ -1,3 +1,0 @@
-(test
-  (name test_slot_debug)
-  (libraries borge.lib))

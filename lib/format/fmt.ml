@@ -23,7 +23,7 @@ let format_string input =
  *   WHY: CLI entry point for formatting files.
  * |) *)
 let format_file path =
-  let input = File_utils.read_file path in
+  let input = Util.read_file path in
   Formatted (format_string input)
 
 (* agent note (|
@@ -46,7 +46,7 @@ let strip_trailing_newlines s =
  *   WHY: Used by borge fmt --check to verify files are formatted.
  * |) *)
 let check_file path =
-  let input = File_utils.read_file path in
+  let input = Util.read_file path in
   let formatted = format_string input in
   if strip_trailing_newlines input = strip_trailing_newlines formatted then CheckClean
   else CheckDirty formatted

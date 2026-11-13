@@ -1,5 +1,0 @@
-(library
-  (name borge_cmd)
-  (libraries borge.lang borge.lib cmdliner unix yojson)
-  (modules Balance Book Check Drift Fmt Inline Lint Nodes Normalize Parse Print Report Stats Version)
-)

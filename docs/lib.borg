@@ -1,0 +1,109 @@
+(project borge-lib
+ (status implemented)
+ (doc (|
+    Module-level specs for lib/ and bin/. One section per module, named
+    so module-has-spec can match it (lowercased, hyphens as underscores).
+    These are the units the OCaml rules reason about; the design docs
+    elsewhere explain why they exist.
+  |))
+ (section ast
+  (status implemented)
+  (doc (|Spec AST: positions, strings, comments, sexp_with_comments, file; ported from 1.0.|))
+ )
+ (section balance
+  (status implemented)
+  (doc (|Fast structural paren and indentation checker; backs balance and fmt --repair.|))
+ )
+ (section error
+  (status implemented)
+  (doc (|Parse_error condition carrying message, line, column.|))
+ )
+ (section lexer
+  (status implemented)
+  (doc (|sedlex tokenizer for atoms, quoted strings, verbatim strings, and comments.|))
+ )
+ (section parse
+  (status implemented)
+  (doc (|Menhir bridge: parse_file and parse, Sedlexing positions, nested comment collection.|))
+ )
+ (section print
+  (status implemented)
+  (doc (|Canonical printer; fmt output comes only from here.|))
+ )
+ (section parser
+  (status implemented)
+  (doc (|Menhir grammar (parser.mly) for the spec language.|))
+ )
+ (section fmt
+  (status implemented)
+  (doc (|Formatting entry points (format_string, check_file) over parse and print.|))
+ )
+ (section nodes
+  (status implemented)
+  (doc (|AST node enumeration for borge nodes.|))
+ )
+ (section project
+  (status implemented)
+  (doc (|Inline tree: root discovery, expansion, cycle detection, orphan detection.|))
+ )
+ (section util
+  (status implemented)
+  (doc (|File and path helpers shared by the libraries and the CLI.|))
+ )
+ (section facts
+  (status implemented)
+  (doc (|Fact shape, store queries, compact single-line serializer.|))
+ )
+ (section spec_facts
+  (status implemented)
+  (doc (|Spec facts: sections, statuses, inline edges, comments, exports.|))
+ )
+ (section ocaml_facts
+  (status implemented)
+  (doc (|compiler-libs parsetree facts for .ml and .mli files; read-only.|))
+ )
+ (section dune_facts
+  (status implemented)
+  (doc (|Dune stanza facts, including include_subdirs directives.|))
+ )
+ (section rules
+  (status implemented)
+  (doc (|Rule, issue, severity, and context types; deterministic ordering; id selection.|))
+ )
+ (section spec_rules
+  (status implemented)
+  (doc (|orphan-section, inline-tree-integrity, comment-integrity.|))
+ )
+ (section ocaml_rules
+  (status implemented)
+  (doc (|module-has-spec, surface-drift, orphan-source, export-has-doc.|))
+ )
+ (section convention
+  (status implemented)
+  (doc (|Minimal convention record (ocaml-dune) and root-spec declaration lookup.|))
+ )
+ (section book_structure
+  (status implemented)
+  (doc (|Shared book projection: one parse, register filtering applied once.|))
+ )
+ (section book_print
+  (status implemented)
+  (doc (|LaTeX/PDF book renderer with manifest sidecar.|))
+ )
+ (section book_export
+  (status implemented)
+  (doc (|Deterministic JSON book artifact for other readers.|))
+ )
+ (section book_manifest
+  (status implemented)
+  (doc (|Manifest sidecar types and tree checksum.|))
+ )
+ (section json_out
+  (status implemented)
+  (doc (|Deterministic JSON serializers for the --json CLI surfaces.|))
+ )
+ (section version
+  (status implemented)
+  (doc (|Version string reported by borge version; the tests pin it to dune-project.|))
+ )
+)

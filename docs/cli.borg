@@ -1,233 +1,59 @@
-(project borge-cli
- (doc "Thin CLI entrypoints that call lib functions")
- (status implemented)
- (exports cmd_balance
-  cmd_check
-  cmd_drift
-  cmd_fmt
-  cmd_inline
-  cmd_lint
-  cmd_nodes
-  cmd_normalize
-  cmd_parse
-  cmd_print
-  cmd_report
-  cmd_stats
-  cmd_version
- )
- (section commands
-  (doc "The individual CLI commands")
+(project cli
+ (status planned)
+ (doc (|
+    Command surface. Small, boring, CI-shaped. cmdliner, as in 1.0.
+    Exit codes everywhere: 0 clean, 1 issues found, 2 usage error.
+  |))
+ (section spec-plumbing
   (status implemented)
-  (subsection balance
-   (doc "Fast paren balance check: run this FIRST before borge parse")
-   (status implemented)
-  )
-  (subsection balance-verbose
-   (doc "Show paren stack on error: which ( matches which ) and what keyword it opens")
-   (status implemented)
-  )
-  (subsection parse
-   (doc "Parse a .borg file and validate its structure")
-   (status implemented)
-  )
-  (subsection check
-   (doc "Check all .borg files for syntax, structure, and consistency")
-   (status implemented)
-  )
-  (subsection report
-   (doc "Show status summary across all .borg files")
-   (status implemented)
-  )
-  (subsection nodes
-   (doc "Dump the parsed AST with types and positions for debugging")
-   (status implemented)
-  )
-  (subsection lint
-   (doc "Semantic validation and mechanical code quality checks")
-   (status implemented)
-  )
-  (subsection drift
-   (doc "Detect spec drift, code drift, and structural drift")
-   (status implemented)
-  )
-  (subsection print
-   (doc "Parse and re-print a .borg file")
-   (status implemented)
-  )
-  (subsection book
-   (doc "Print the codebase as a paginated book: borge book print [DIR] [--root FILE] [--mode workshop|reader] [-o STEM]. Chapters in (inline ...) tree order (byte-identical PDFs across runs), unreferenced files appended lexicographically (.pp/.sql code chapters included; vault dumps and course composition roots skipped), --root selects an exact inline subtree (the course-paper hook: course/*.borg roots print as courses), --mode workshop (default) shows status/verify/agent-note/untracked scaffolding while reader strips it (drift holes visible in both); ```nopales/```ocaml doc fences render as listings + [expect => ...] captured-output annotation in both registers; emits PDF + manifest sidecar. borge book export [DIR] [--root FILE] [--mode ...] [-o STEM] writes the same walk as a deterministic JSON artifact (STEM.book.json: root, mode, chapters with typed node trees + fenced example records, code-chapters with true source bytes) — the pricklypear habitat loader's feed")
-   (status implemented)
-  )
-  (subsection fmt
-   (doc "Auto-format a .borg file to canonical indentation")
-   (status implemented)
-  )
-  (subsection fmt-check
-   (doc "Dry-run: exit 1 if formatting would change the file. For CI.")
-   (status implemented)
-  )
-  (subsection fmt-diff
-   (doc "Show diff between current and formatted output")
-   (status implemented)
-  )
-  (subsection fmt-repair
-   (doc "Repair imbalanced files before formatting")
-   (status implemented)
-   (details
-    (doc (|
-         When a .borg file has paren imbalance, borge fmt normally
-         fails with a parse error. The --repair flag attempts to
-         fix the imbalance first by inferring close-parens from
-         indentation (Parinfer-style), then formats the repaired
-         file.
-
-         Usage:
-           borge fmt --repair FILE
-
-         Process:
-         1. Attempt normal parse + format
-         2. If parse fails, run balance repair on the file
-         3. Attempt parse + format on the repaired text
-         4. If both fail, report the parse error
-
-         This is the recovery path for agent edits that break
-         structural balance. Instead of manual paren counting,
-         the agent should run: borge fmt --repair FILE
-       |))
-   )
-  )
-  (subsection expand
-   (doc "Expand a section by resolving ai-prompt directives")
-   (status planned)
-  )
-  (subsection version
-   (doc "Print the current version")
-   (status implemented)
-  )
-  (subsection normalize
-   (doc "Human-made-changes: fmt all files, accept comment deletions as intentional")
-   (status implemented)
-  )
-  (subsection inline
-   (doc "Show the inline tree: which .borg files inline which others")
-   (status implemented)
-  )
-  (subsection review
-   (doc "Non-deterministic advisory review: lint + drift — REMOVED")
-   (status deprecated)
-  )
+  (doc (|
+      Balance, parse, fmt, normalize, inline, nodes, print, version,
+      book. All ported from 1.0 with behavior unchanged. fmt remains
+      the only command that writes files, and it only writes .borg
+      files. book stays: it is the reference projection and proves
+        design's opinion about read-only tooling. balance and parse also
+        accept --json.
+    |))
  )
- (section history-commands
-  (doc "Git frontends — REMOVED")
-  (status deprecated)
-  (details
-   (doc (|
-        log, diff and undo were deleted 2026-10-26. They were thin
-        wrappers over git, not checks:
-
-          borge log   was  git log --oneline -20 -- *.borg
-          borge diff  was  git diff -- *.borg  (plus status highlighting)
-          borge undo  was  git revert HEAD
-
-        The status highlighting in \`diff\` was its only real value, and it
-        belongs in a git pager rather than in a second binary that has to
-        shell out to git anyway. Use git directly, or add a git alias:
-
-          git log --oneline -20 -- '*.borg'
-
-        This is a boundary decision, not a coupling one. borge still USES
-        git as an input where the tree's history is the question — lint
-        reads \`git diff HEAD\` to catch deleted human comments, and drift
-        reads \`git show HEAD:<path>\` to detect verify stanzas modified
-        since the last commit. Reading history to answer a spec question is
-        borge's job; rendering history is git's.
-       |))
-  )
- )
- (section agent-commands
-  (doc "Agent-driven commands that launched pi interactively — REMOVED")
-  (status deprecated)
-  (details
-   (doc (|
-        plan, make, commit and abort were deleted in Phase D of
-        docs/orchestration-deprecation.borg, along with lib/lock and the
-        .borge.lock snapshot mechanism they operated on.
-
-        What replaced each:
-          borge plan     -> edit the .borg file directly, then run
-                            borge balance and borge check.
-          borge make     -> implement against the spec with whatever agent
-                            runtime you already use, then run borge drift.
-          borge commit   -> git commit. There is no snapshot to finalize.
-          borge abort    -> git restore. There is no snapshot to restore.
-
-        The section is kept rather than deleted because the book records
-        what was tried; delete it only if the 2026-10 decision to stop
-        owning an agent loop is itself reversed.
-       |))
-  )
- )
- (section output-conventions
-  (doc "How the CLIs produce output.")
+ (section facts-command
   (status implemented)
-  (subsection stats
-   (doc "Code intelligence metrics dashboard")
-   (status implemented)
-  )
-  (subsection make-spec
-   (doc "Single-shot spec generation from a todo description — REMOVED")
-   (status deprecated)
-   (details
-    (doc (|
-         borge make spec "description of what to build"
-
-         Single-shot LLM call that produces a .borg section.
-         The agent reads the project context and returns a
-         (status planned) section with proper structure.
-
-         This is NOT interactive — for interactive spec editing
-         use borge plan instead.
-       |))
-   )
-  )
-  (subsection exit-codes
-   (doc "0 success, 1 issues found, 2 usage error")
-   (status implemented)
-  )
-  (subsection human-output
-   (doc "Default. Formatted text for terminal consumption")
-   (status implemented)
-  )
-  (subsection json-output
-   (doc "--json flag. Structured output for machine consumption")
-   (status implemented)
-  )
-  (subsection quiet-mode
-   (doc "--quiet flag. Suppress all output except errors")
-   (status implemented)
-  )
-  (subsection issue
-   (doc "Issue tracker commands — REMOVED")
-   (status deprecated)
-   (details
-    (doc (|
-         `borge issue` (new, list, show, close) was deleted 2026-10-26
-         with lib/bug. It was a small git-backed .borge-bug tracker — it
-         never touched a lock or a model, so it survived the orchestration
-         deprecation, but it is not a spec operation.
-
-         Retaining it meant borge owned an issue format, an ID scheme
-         (timestamp-based, which collided when two bugs were filed in the
-         same second), a status workflow, and prose resolution records —
-         none of which any check reads. The .borge-bug files remain in
-         .borge-bugs/ as plain sexp, and scripts/migrate-borge-bugs.py
-         renders them to markdown for reading without borge.
-        |))
-   )
-  )
-  (subsection review-semantic
-   (doc "LLM semantic code review — REMOVED")
-   (status deprecated)
-  )
+  (doc (|
+        `borge facts [PATH]` emits the full fact stream for the project
+        as borge sexps, one fact per form, deterministic order
+        (docs/facts.borg). Flags: --kind K to filter. The sexp stream is
+        the interchange format: any borge parser reads it back, so there
+        is no second encoding. This command is the public face of the
+        store: anything a rule knows, facts can show a human or another
+        tool.
+    |))
+ )
+ (section analysis-commands
+  (status implemented)
+  (doc (|
+      - `borge check`: run every applicable rule pack, print issues
+        grouped by severity, exit 1 on errors. --rule ID to run one.
+      - `borge drift`: the spec-vs-code join only (module-has-spec,
+        surface-drift, orphan-source, export-has-doc). What 1.0
+        planned as the make-phase gate, minus the phase.
+      - `borge lint`: spec-only rules (what 1.0 lint does, minus
+        anything tied to phases or agents).
+      - `borge stats`: projection over the store (docs/rules.borg),
+        cannot fail.
+      - `borge report`: status roll-up over the spec tree, ported,
+        minus any plan/make/review vocabulary. --json on check, drift,
+        lint, stats and report emits the same data as one stable JSON
+        object.
+    |))
+ )
+ (section absent-commands
+  (status planned)
+  (doc (|
+      Not present: plan, make, execute, generate, review, commit,
+      abort, merge, merge-queue, inbox, issue, log, diff, undo.
+      Their absence is contractual (docs/architecture.borg,
+      deletion-contract). Anything asking for them is redirected to
+      ../borge/docs/orchestration-deprecation.borg, decided
+      2026-10-26.
+    |))
  )
 )

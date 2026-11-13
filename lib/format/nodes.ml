@@ -60,7 +60,7 @@ type result = {
  *   WHY: Main entry point for borge nodes command.
  * |) *)
 let run path =
-  let input = File_utils.read_file path in
+  let input = Util.read_file path in
   let file = Borge_lang.Parse.parse_file input in
   let nodes = List.concat_map (fun { node; _ } ->
     collect_nodes 0 node

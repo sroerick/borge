@@ -1,0 +1,4 @@
+(library
+ (name borge_adapters)
+ (modules ocaml_facts dune_facts)
+ (libraries borge_lang borge_facts util compiler-libs.common))

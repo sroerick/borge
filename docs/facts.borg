@@ -1,0 +1,89 @@
+(project facts
+ (status planned)
+ (doc (|
+    The fact layer: what facts exist, their sexp shape, and how they
+    are emitted. Everything a rule can know is a fact listed here.
+  |))
+ (section fact-shape
+  (status implemented)
+  (doc (|
+      Every fact is one sexp in this shape:
+
+        (KIND PATH (line LINE) (col COL) PAYLOAD...)
+
+      KIND is an atom from the vocabulary below. PATH is the source
+      file, relative to project root. Positions always come from the
+      parser or front-end that produced the fact, never inferred.
+
+      Facts are borge sexps serialized by the canonical printer, so
+      `borge facts` output is itself a parseable borge artifact and
+      composes with specs.
+    |))
+ )
+ (section spec-facts
+  (status implemented)
+  (doc (|
+      Emitted by parsing .borg files. Vocabulary:
+      (section PATH pos NAME (status S) (doc-exists BOOL))
+      (subsection ...) same shape
+      (inline-edge PATH pos PARENT CHILD)
+      (comment PATH pos (author A) (type T))
+      (status-value PATH pos S)
+      (convention PATH pos NAME)
+        (exports PATH pos NAME (E...))
+
+      These give rules everything the spec declares without any rule
+      needing to know the spec grammar itself.
+    |))
+ )
+ (section ocaml-facts
+  (status implemented)
+  (doc (|
+      Emitted by the OCaml adapter from compiler-libs parsetrees.
+      Vocabulary (p0, all parsetree-level):
+      (module-binding PATH pos NAME (in-interface BOOL))
+      (value-binding PATH pos NAME (rec BOOL))
+      (type-decl PATH pos NAME)
+      (exception-decl PATH pos NAME)
+      (module-decl PATH pos NAME)
+      (open PATH pos MODULE)
+      (comment PATH pos TEXT)
+
+      Typedtree depth (.cmt) is a later opt-in layer; any fact kind
+      that needs type information is declared here first and gated
+      per docs/adapters.borg.
+    |))
+ )
+ (section dune-facts
+  (status implemented)
+  (doc (|
+      Emitted by the dune adapter, which is just the borge sexp
+      parser pointed at dune files:
+      (stanza PATH pos KIND (name NAME) (modules (M...)) (libraries (L...)))
+
+        KIND is library, executable(s), or test. Explicit (modules ...)
+        lists only; `(modules)` absent means "all ml files in dir",
+        matching dune's own semantics. (include_subdirs MODE) stanzas
+        carry (mode unqualified|lax|no) so ownership rules know whether
+        descendant directories without their own dune file belong to
+        this stanza's library.
+    |))
+ )
+ (section determinism
+  (status implemented)
+  (doc (|
+      Fact emission order is deterministic: files walked in sorted
+      path order, facts within a file in source position order.
+      `borge facts` output is therefore byte-stable per input tree
+      and diffable in tests and CI.
+    |))
+ )
+ (section acceptance
+  (status implemented)
+  (doc (|
+      `borge facts` run over this repository emits every vocabulary
+      entry above at least once, parses back through the spec parser,
+      and two consecutive runs produce byte-identical output.
+    |))
+ )
+)

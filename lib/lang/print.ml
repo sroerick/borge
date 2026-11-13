@@ -71,10 +71,10 @@ let print_annotated_comment c =
     | Typed t -> Printf.sprintf " %s" t
   in
   let value_str = match c.value with
-    | None -> "(|)"
-    | Some sv -> string_of_string_value sv
+    | None -> ""
+    | Some sv -> " " ^ string_of_string_value sv
   in
-  Printf.sprintf "(* %s%s %s *)" author_str type_str value_str
+  Printf.sprintf "(* %s%s%s *)" author_str type_str value_str
 
 (* agent note (|
  *   WHAT: Dispatch to the appropriate printer based on comment type.

@@ -74,7 +74,7 @@ let chapter_to_json (slug, title, status, nodes, examples) =
 let build_chapter ~mode ~dir path =
   let slug = Filename.remove_extension path in
   let raw =
-    try File_utils.read_file (Filename.concat dir path) with Sys_error _ -> ""
+    try Util.read_file (Filename.concat dir path) with Sys_error _ -> ""
   in
   match Book_structure.of_file ~mode ~content:raw with
   | body ->
@@ -129,7 +129,7 @@ let export ~dir ~stem ~root ~mode =
     List.map
       (fun path ->
         let source =
-          try File_utils.read_file (Filename.concat dir path) with Sys_error _ -> ""
+          try Util.read_file (Filename.concat dir path) with Sys_error _ -> ""
         in
         { path; lang = lang_of path; source })
       code_files

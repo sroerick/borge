@@ -69,7 +69,7 @@ let is_source ?(conv=Convention.default) name =
 
 (* Canonical dir-relative path form: absolutize against the CWD, strip
    the canonical dir prefix, drop "." components. The readdir walk and
-   Project.build_tree both normalize to this form, so chapter membership
+   Borge_project.Project.build_tree both normalize to this form, so chapter membership
    is an exact string compare however dir was spelled (".", "./",
    relative, absolute, trailing slash or not). *)
 let canon_path ~dir p =
@@ -127,9 +127,9 @@ let rec collect ~conv ~root ~rel acc =
   ) acc (List.sort compare entries)
 
 let tree_error_msg = function
-  | Project.File_not_found p -> "file not found: " ^ p
-  | Project.Parse_error (p, m) -> Printf.sprintf "%s: %s" p m
-  | Project.Cycle_detected cyc -> String.concat " -> " cyc
+  | Borge_project.Project.File_not_found p -> "file not found: " ^ p
+  | Borge_project.Project.Parse_error (p, m) -> Printf.sprintf "%s: %s" p m
+  | Borge_project.Project.Cycle_detected cyc -> String.concat " -> " cyc
 
 (* True when a canon dir-relative path lives under a course
    composition directory (see skip_dirs). *)
@@ -143,7 +143,7 @@ let is_composition_root rel =
    manifest's root field names the same canonical book the chapters
    came from (one walk, two projections). *)
 let default_roots ~dir =
-  Project.find_roots dir
+  Borge_project.Project.find_roots dir
   |> List.map (canon_path ~dir)
   |> List.filter (fun p -> not (is_composition_root p))
   |> List.sort_uniq compare
@@ -169,8 +169,8 @@ let collect_files dir =
   let roots = default_roots ~dir in
   let chapters =
     List.concat_map (fun root_rel ->
-      match Project.build_tree (Filename.concat dir root_rel) with
-      | Ok tree -> List.map (canon_path ~dir) (Project.tree_paths tree)
+      match Borge_project.Project.build_tree (Filename.concat dir root_rel) with
+      | Ok tree -> List.map (canon_path ~dir) (Borge_project.Project.tree_paths tree)
       | Error err ->
         prerr_endline
           (Printf.sprintf
@@ -208,8 +208,8 @@ let collect_subtree ~dir ~root_file =
   let root_abs = resolve_root_file ~dir ~root_file in
   if not (Sys.file_exists root_abs) then
     failwith (Printf.sprintf "--root: no such file: %s" root_file);
-  match Project.build_tree root_abs with
-  | Ok tree -> List.map (canon_path ~dir) (Project.tree_paths tree)
+  match Borge_project.Project.build_tree root_abs with
+  | Ok tree -> List.map (canon_path ~dir) (Borge_project.Project.tree_paths tree)
   | Error err ->
     failwith
       (Printf.sprintf "--root %s: inline tree error (%s)"
@@ -416,7 +416,7 @@ let render_to_tex ~mode ~dir ~files ~tex_path =
     if Filename.check_suffix f ".borg" then begin
       (* Render the .borg spec as prose (parsed), not raw sexp. Falls
          back to a raw listing if the file fails to parse. *)
-      let raw = try File_utils.read_file full with Sys_error _ -> "" in
+      let raw = try Util.read_file full with Sys_error _ -> "" in
       let body =
         try Some (borg_to_latex ~mode ~content:(sanitize raw))
         with Book_structure.Fallback_raw -> None
@@ -439,7 +439,7 @@ let render_to_tex ~mode ~dir ~files ~tex_path =
         | e -> String.sub e 1 (String.length e - 1)
       in
       let sanitized_path = Filename.concat src_dir (Printf.sprintf "%04d.%s" i ext) in
-      let content = sanitize (try File_utils.read_file full with Sys_error _ -> "") in
+      let content = sanitize (try Util.read_file full with Sys_error _ -> "") in
       let soc = open_out sanitized_path in
       output_string soc content;
       close_out soc;
@@ -455,7 +455,7 @@ let has_cmd name =
 
 let file_hash path =
   try
-    let content = File_utils.read_file path in
+    let content = Util.read_file path in
     Digest.to_hex (Digest.string content)
   with Sys_error _ -> ""
 
@@ -490,7 +490,7 @@ let run_pdflatex ~tmpdir ~tex =
 (* Parse book.aux for \newlabel{file:PATH}{{sec}{PAGE}{...}{...}{}} entries.
    Returns (path, start_page) for every labeled file. *)
 let aux_parse ~aux =
-  let s = (try File_utils.read_file aux with Sys_error _ -> "") in
+  let s = (try Util.read_file aux with Sys_error _ -> "") in
   let re = Str.regexp "\\\\newlabel{file:\\([^}]+\\)}{{[^}]*}{\\([0-9]+\\)}" in
   let rec loop start acc =
     try

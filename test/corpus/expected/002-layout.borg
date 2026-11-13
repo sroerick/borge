@@ -1,0 +1,10 @@
+(project corpus-layout
+ (no-inline
+ )
+ (status planned)
+ (doc "compact")
+ (section s
+  (status planned)
+  (doc (|x|))
+ )
+)

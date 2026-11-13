@@ -1,27 +1,66 @@
-# Borge Project — Agent Instructions
+# Borge 2 - Agent Instructions
 
-## Spec-First Discipline
+You are implementing borge 2.0 from spec. The spec tree is
+`borge.borg` + `docs/*.borg`. Read `docs/porting.borg` first: it gives
+the build order and what not to port. The borge 1.0 oracle binary is
+preserved at `~/.local/share/borge/oracle/borge-0.1.0`; it is the
+language-compat oracle, and nothing installed from this tree may
+overwrite it.
 
-This project practices what it preaches: **every module must have a `.borg` section before it is written.** See `borge.borg` section `agent-discipline` for the full rules. The short version:
+## Spec-first discipline
 
-1. **No unspec'd code.** If a module has no `.borg` section, don't write it. Add the section first.
-2. **Read the spec before building.** Check `.borg` files for `(status planned)` with detailed docs — those are design documents. Features not in any `.borg` file are out of scope.
-3. **Follow existing patterns.** If the codebase uses `Agent.run_pi_print` for LLM-mediated generation and the spec says the same, follow that pattern. Don't invent alternatives unless the spec calls for them.
-4. **Update spec status after implementation.** Change `(status planned)` → `(status implemented)` in the relevant `.borg` file. Add subsections for new modules.
-5. **Check against spec during loops.** In Ralph loops or multi-step tasks, periodically verify: does my task list match the `.borg` files? If a task has no spec section, stop and ask.
-6. **Agents write only agent comments.** In `.borg` files, an agent may only create, modify, or delete comments where the authorship is `agent` or `bot`. Agents may NOT create, modify, or delete comments attributed to humans (`roerick` or any non-agent author). If an agent needs to quote a human, use `(* agent note (|...|) *)`. For human-agent conversations, the human writes `(* <name> ask ...)` and the agent writes `(* agent response ...)`.
+1. **No unspec'd code.** Every module needs a section in a `.borg`
+   file before it is written. Sections `(status planned)` with
+   detailed docs are design documents; implement them as written.
+2. **Follow the build order** in `docs/porting.borg`. Do not skip
+   ahead to later phases before earlier acceptance tests pass.
+3. **Flip statuses as you go.** A section moves to
+   `(status implemented)` in the same commit that makes its
+   acceptance test pass.
+4. **Port, don't reinvent.** Where `docs/porting.borg` says port,
+   lift the 1.0 module and adapt it. Where it says do not port
+   (orchestration, regex surface extraction), never bring it in.
 
-## Key Spec Files
+## The gates, every loop
 
-- `borge.borg` — root architecture, tool pipeline, agent discipline rules
-- `ui.borg` — UI DSL design (renderer-agnostic, LLM-mediated generation)
-- `db.borg` — DB DSL design (Postgres-first, RLS, LLM-mediated generation)
-- `lib.borg` — module-level specs for `lib/` (each subsection = one module)
-- `cli.borg` — CLI command specs
-- `sexp.borg` — borge language parser/lexer/AST specs
+After any edit to a `.borg` file:
 
-## Known Gotchas
+```sh
+borge balance <file>   # structural check, run FIRST
+borge parse <file>     # full syntax validation
+borge fmt <file>       # canonical indentation
+borge inline .           # inline tree still coherent
+```
 
-- OCaml record field disambiguation: when multiple record types share field names (`name`, `columns`), use explicit type annotations on lambda params
-- `method` is a reserved keyword in OCaml — use `idx_method` or similar
-- `include_subdirs unqualified` in `lib/dune` means all modules are flat in `borge_lib` — prefix module filenames to avoid collisions (e.g. `ui_ast.ml`, `db_ast.ml`, `json_out.ml`)
+After any edit to OCaml code:
+
+```sh
+dune build
+dune runtest
+```
+
+Language-compat acceptance (docs/sexp.borg): the 1.0 binary must
+parse and fmt every `.borg` file here byte-identically to the 2.0
+tool. Keep that diff empty.
+
+## Hard constraints
+
+- **Core never writes source code.** fmt on `.borg` files is the only
+  file-writing operation. Anything else must pass the gates in
+  `docs/generation.borg`.
+- **No orchestration, ever.** No agents-as-concept, locks, phases,
+  merge queues, inboxes, issue trackers, or git frontends
+  (`docs/architecture.borg`, boundary tests and deletion contract).
+- **Adapters are read-only.** Facts in, facts out. A failing adapter
+  degrades to zero facts plus an advisory; it never aborts.
+- **Determinism.** Same input tree, same output, same exit code,
+  every time. Exit codes: 0 clean, 1 issues found, 2 usage error.
+
+## Known gotchas (ported from 1.0 AGENTS.md)
+
+- OCaml record field disambiguation: when record types share field
+  names, annotate lambda params explicitly.
+- `method` is a reserved OCaml keyword; avoid it as an identifier.
+- Keep `lib/` modules explicitly named in dune `(modules ...)` lists
+  rather than relying on directory-wide globs; `borge facts` and the
+  drift rules reason in explicit module names.

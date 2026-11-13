@@ -25,7 +25,7 @@ type manifest = {
 
 let content_digest path =
   try
-    let content = File_utils.read_file path in
+    let content = Util.read_file path in
     Digest.to_hex (Digest.string content)
   with Sys_error _ -> ""
 
