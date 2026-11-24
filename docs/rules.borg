@@ -1,0 +1,76 @@
+(project rules
+ (status planned)
+ (doc (|
+    Rules are queries over facts. Everything 1.0 called check, drift,
+    lint, or stats is a rule or a small pack of rules here.
+  |))
+ (section rule-interface
+  (status implemented)
+  (doc (|
+      A rule is:
+      - id: short atom (module-has-spec, surface-drift, ...)
+      - severity: error | warning
+      - depth: p0 | p1 (fact depth it needs)
+      - run: fact store -> issue list
+
+      An issue carries a message, a path, and a position. `borge
+      check` runs all rules whose declared depth adapters can satisfy.
+      Exit code 1 iff any error-severity issue.
+    |))
+ )
+ (section spec-rules
+  (status implemented)
+  (doc (|
+      Rules over spec facts alone (the lint half):
+      - structural-balance: handled pre-store by balance/parse
+      - orphan-section: section with no status, or status outside the
+        known vocabulary (planned, in-progress, partial, implemented,
+        verified, deprecated). A top-level section with no status of its
+        own inherits the project status (the first status before any
+        section), the rule pp-borge's work index already reads.
+      - inline-tree-integrity: every .borg either inlined from a parent
+        or explicitly (no-inline), exactly one root
+      - comment-integrity: annotated comments with unknown-authorship
+        edits vs git baseline (1.0's deleted-human-comment rule,
+        kept; the only rule allowed to read git history)
+    |))
+ )
+ (section ocaml-rules
+  (status implemented)
+  (doc (|
+      Default set shipped with the OCaml adapter (all p0):
+      - module-has-spec: every module bound in a dune (library ...)
+        stanza has a spec section mentioning it; spec sections
+        mentioning no module are reported in the other direction
+      - surface-drift: .mli surface vs the spec section's declared
+        exports; exported-but-unspec'd and spec'd-but-unexported are
+        both drift
+        - orphan-source: .ml/.mli not claimed by any dune stanza;
+          ownership follows dune, including (include_subdirs
+          unqualified|lax) over descendant directories without their
+          own dune file
+      - export-has-doc: interface-level value/type with neither an
+        ocamldoc comment nor a referencing spec (doc ...)
+      - comment-integrity (ocaml): authorship annotations in .ml
+        comments treated like spec comments
+    |))
+ )
+ (section stats
+  (status implemented)
+  (doc (|
+      `borge stats` is a projection, not a rule: aggregates counts
+      from the store (modules, bindings, spec sections by status,
+      comments) and prints. It cannot fail a build.
+    |))
+ )
+ (section user-rules
+  (status planned)
+  (doc (|
+      User-defined rules live in the project's own spec as
+      (rule ...) stanzas naming an id, severity, and a query
+      expression over fact kinds. Same shape as built-ins, no new
+      surface area. Deferred until built-ins are green; the
+      interface is the contract this section fixes now.
+    |))
+ )
+)

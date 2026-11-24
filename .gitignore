@@ -1,0 +1,18 @@
+_build/
+*.install
+.merlin
+*~
+*.cmi
+*.cmx
+*.o
+
+# borge book output (build artifacts)
+*.book.pdf
+*.book.manifest
+
+# local state from the 1.0 tree, not part of 2.0
+.baseline/
+.pi-subagents/
+.borge-inbox/
+.borge-bugs/
+*.book.json

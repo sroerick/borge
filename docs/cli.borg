@@ -1,0 +1,59 @@
+(project cli
+ (status planned)
+ (doc (|
+    Command surface. Small, boring, CI-shaped. cmdliner, as in 1.0.
+    Exit codes everywhere: 0 clean, 1 issues found, 2 usage error.
+  |))
+ (section spec-plumbing
+  (status implemented)
+  (doc (|
+      Balance, parse, fmt, normalize, inline, nodes, print, version,
+      book. All ported from 1.0 with behavior unchanged. fmt remains
+      the only command that writes files, and it only writes .borg
+      files. book stays: it is the reference projection and proves
+        design's opinion about read-only tooling. balance and parse also
+        accept --json.
+    |))
+ )
+ (section facts-command
+  (status implemented)
+  (doc (|
+        `borge facts [PATH]` emits the full fact stream for the project
+        as borge sexps, one fact per form, deterministic order
+        (docs/facts.borg). Flags: --kind K to filter. The sexp stream is
+        the interchange format: any borge parser reads it back, so there
+        is no second encoding. This command is the public face of the
+        store: anything a rule knows, facts can show a human or another
+        tool.
+    |))
+ )
+ (section analysis-commands
+  (status implemented)
+  (doc (|
+      - `borge check`: run every applicable rule pack, print issues
+        grouped by severity, exit 1 on errors. --rule ID to run one.
+      - `borge drift`: the spec-vs-code join only (module-has-spec,
+        surface-drift, orphan-source, export-has-doc). What 1.0
+        planned as the make-phase gate, minus the phase.
+      - `borge lint`: spec-only rules (what 1.0 lint does, minus
+        anything tied to phases or agents).
+      - `borge stats`: projection over the store (docs/rules.borg),
+        cannot fail.
+      - `borge report`: status roll-up over the spec tree, ported,
+        minus any plan/make/review vocabulary. --json on check, drift,
+        lint, stats and report emits the same data as one stable JSON
+        object.
+    |))
+ )
+ (section absent-commands
+  (status planned)
+  (doc (|
+      Not present: plan, make, execute, generate, review, commit,
+      abort, merge, merge-queue, inbox, issue, log, diff, undo.
+      Their absence is contractual (docs/architecture.borg,
+      deletion-contract). Anything asking for them is redirected to
+      ../borge/docs/orchestration-deprecation.borg, decided
+      2026-10-26.
+    |))
+ )
+)

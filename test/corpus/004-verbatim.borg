@@ -1,0 +1,9 @@
+(project corpus-verbatim
+ (no-inline
+ )
+ (doc (|outer (| inner |) tail|))
+ (section s
+  (status planned)
+  (doc (|nested (|x|) done|))
+ )
+)

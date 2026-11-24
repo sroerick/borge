@@ -1,0 +1,4 @@
+(library
+ (name borge_json_out)
+ (modules json_out)
+ (libraries borge_rules borge_lang yojson))

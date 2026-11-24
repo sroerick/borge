@@ -1,0 +1,70 @@
+(project adapters
+ (status planned)
+ (doc (|
+    Adapters turn source into facts. They are the only code that
+    knows anything about target languages, and they are strictly
+    read-only.
+  |))
+ (section contract
+  (status implemented)
+  (doc (|
+      An adapter is:
+      - a predicate: does this project/file belong to me
+        (convention declaration in root spec, plus file extension)
+      - an extractor: file contents -> fact list
+      - a declared depth: parse (p0) or typed (p1), advertised so the
+        rule layer can request depth per rule
+
+      An adapter never writes anything. It observes; it emits facts;
+      that is all. A failing adapter degrades to zero facts plus an
+      advisory note, it never aborts the pipeline.
+    |))
+ )
+ (section ocaml-adapter
+  (status implemented)
+  (doc (|
+      Ships by default. Borge is OCaml, so compiler-libs is in
+      process and free:
+      - .ml/.mli: Parse.implementation / Parse.interface, walk the
+        resulting parsetree for the ocaml-facts vocabulary
+        (docs/facts.borg). Presence of an .mli makes it the
+        authoritative surface; an .ml without .mli emits facts marked
+        inferred (this distinction replaces 1.0's `Ml_inferred
+        heuristic). Comments come from the parsetree's actual
+        comment attachment, not regexes.
+      - Parse failures in a single source file degrade that file to
+        zero facts + an advisory, never abort the run.
+    |))
+ )
+ (section dune-adapter
+  (status implemented)
+  (doc (|
+      Dune files are sexps, so this adapter is borge's own parser
+      applied to dune files. Port 1.0's lib/check/dune_parse.ml shape
+      but emit facts instead of building an internal type. Covers
+        (library ...), (executable(s) ...), (test ...) stanzas, plus
+        (include_subdirs MODE) so ownership rules mirror dune's
+        directory semantics.
+    |))
+ )
+ (section typedtree-layer
+  (status planned)
+  (doc (|
+      Optional, p1 depth. Reads .cmt/.cmti via compiler-libs
+      Cmt_format for inferred types and real signatures. Only runs
+      when at least one active rule declares it needs typed facts;
+      rule depth requirements are computed before adapters run, so
+      p1 cost is paid only when a rule will consume it.
+    |))
+ )
+ (section other-languages
+  (status planned)
+  (doc (|
+      Go and Rust adapters come later via the same contract, wrapping
+      their own toolchains' outputs (go/packages or go/types via a
+      sidecar binary, rustdoc JSON) rather than hand-written parsers.
+      No work here until the OCaml adapter's default rules are green
+      on borge itself.
+    |))
+ )
+)

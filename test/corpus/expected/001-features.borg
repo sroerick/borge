@@ -1,0 +1,36 @@
+(project corpus-features
+ (no-inline
+ )
+ (doc "quoted string with \\ and \" escapes")
+ (doc (|verbatim block
+spanning lines|))
+ (section atoms
+  (status planned)
+  (values alpha
+   beta
+   gamma-1
+   delta_2
+   3.14
+   true
+  )
+  (nested
+   (a
+    (b
+     (c
+     )
+    )
+   )
+  )
+  (empty
+  )
+ )
+ (section strings
+  (status planned)
+  (quoted
+   "tab\there"
+  )
+  (verbatim
+   (|literal text|)
+  )
+ )
+)

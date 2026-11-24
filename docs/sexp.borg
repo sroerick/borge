@@ -1,0 +1,92 @@
+(project sexp-language
+ (status planned)
+ (doc (|
+    The borge spec language. Hard language-compat requirement: every
+    borge 1.0 tool parses borge 2 specs and vice versa. This document
+    is the contract; ../borge/docs/sexp.borg and ../borge/lib/lang are
+    the normative source material to port from.
+  |))
+ (section grammar
+  (status implemented)
+  (doc (|
+      S-expressions over three node kinds, each with a source position:
+      - atom: bare token, avoids whitespace, parens, and string delims
+      - quoted string: "..." with backslash escapes
+        - verbatim string: (| ... |) with newlines preserved and no
+          escaping; nesting handled by a depth counter, exactly as 1.0
+      Comment forms, both first-class AST material:
+      - plain (* ... *) machine note
+      - annotated (* author type (|...|) *) carrying authorship and
+        comment type; two-position (* author value *) also valid
+
+      Comments nest. Line comments do not exist in the spec language
+      (only the ocaml-style block form), matching 1.0.
+    |))
+ )
+ (section ast
+  (status implemented)
+  (doc (|
+      Port the 1.0 AST shape: simple sum type, no GADTs,
+      pos = {line; col; offset} on every node, sexp_with_comments
+      wrapper for comment attachment. Resist re-architecting this;
+      compat with 1.0 test suites depends on it.
+    |))
+  (exports pos
+   verbatim_string
+   quoted_string
+   string_value
+   symbol
+   sexp
+   plain_comment
+   authorship
+   comment_type
+   annotated_comment
+   comment_attachment
+   sexp_with_comments
+   file
+   iter_sexps
+   fold_sexps
+   all_comments
+   iter_comments
+   fold_comments
+   start_pos_of
+   end_pos_of
+   nested_comments_acc
+   reset_nested_comments
+  )
+ )
+ (section lexer-parser
+  (status implemented)
+  (doc (|
+      sedlex lexer + menhir parser, same token set as 1.0
+      (SYMBOL, QUOTED, VERB open/close, LPAREN, RPAREN, comment tokens).
+      Errors surface as a single Parse_error carrying line and column.
+    |))
+ )
+ (section printer
+  (status implemented)
+  (doc (|
+      Canonical printer used by fmt: deterministic indentation
+      (2 space steps at top-level, 1 per nesting as 1.0 prints),
+      keyword-aware child layout, comments re-emitted in attachment
+      order, verbatim blocks re-emitted verbatim. fmt is the only
+      file-writing operation in the tool and it only touches .borg
+        files.
+
+        Value-less annotated comments print without a value part. 1.0
+        emitted an empty verbatim marker that its own lexer could not
+        read back; this is a recorded divergence (2026-11-10) that
+        keeps fmt round-trip safe.
+    |))
+ )
+ (section acceptance
+  (status implemented)
+  (doc (|
+      Cross-implementation tests: for every .borg file in this repo
+      and in ../borge, run the 1.0 binary's parse and the 2.0 binary's
+      parse; both accept. Then fmt both ways and diff; output must be
+      byte-identical to 1.0 fmt output. That diff is the language-
+      compat proof.
+    |))
+ )
+)

@@ -1,0 +1,9 @@
+(include_subdirs no)
+
+(library
+ (name borge_lang)
+ (modules ast balance error lexer parse print parser)
+ (libraries sedlex))
+
+(menhir
+ (modules parser))

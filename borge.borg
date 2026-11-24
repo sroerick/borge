@@ -1,0 +1,73 @@
+(project borge-2
+ (status planned)
+ (convention ocaml-dune
+ )
+ (* agent note (|
+    Implemented in one loop on 2026-11-09: build-order steps 1-6 plus
+    comment-integrity, commits e681be8..a03de0a. The spec tree came
+    first; each status flip rode the commit that proved the section.
+  |) *)
+ (doc (|
+    Borge 2 is a fact store over code and specs, with rules as queries.
+
+    It keeps the borge 1.0 spec language unchanged, deletes the
+    orchestration half (the harness, phase locks, merge queue, inbox,
+    LLM-driven generate/review), and replaces the hand-written check
+    machinery with one pipeline: adapters emit facts, the store holds
+    them, and every check is a query. Drift is the join between spec
+    facts and code facts, and that join is the product.
+
+    The loop does not change: spec first, then code, then drift.
+    Nothing in core ever writes source code.
+
+    Layout of this spec tree:
+
+    - docs/architecture.borg - pipeline shape, store, boundary tests,
+      and the deletion contract.
+    - docs/sexp.borg - the spec language, grammar through printer,
+      with the language-compat acceptance test against the 1.0 binary.
+    - docs/facts.borg - the fact vocabulary: spec facts, ocaml facts,
+      dune facts, determinism.
+    - docs/adapters.borg - the read-only adapter contract and the
+      default OCaml adapter (compiler-libs parsetree, dune, opt-in
+      typedtree depth).
+    - docs/rules.borg - rules as queries: spec rules, the default
+      OCaml pack, stats, user rules interface.
+    - docs/cli.borg - the command surface and the contractual list
+      of absent commands.
+    - docs/porting.borg - how the rebuild consumes ../borge: build
+      order, what not to port, dogfood plan.
+    - docs/generation.borg - admission rules for deterministic
+      projections; core writes no source code.
+  |))
+ (inline
+  "docs/architecture.borg"
+ )
+ (inline
+  "docs/sexp.borg"
+ )
+ (inline
+  "docs/facts.borg"
+ )
+ (inline
+  "docs/adapters.borg"
+ )
+ (inline
+  "docs/rules.borg"
+ )
+ (inline
+  "docs/cli.borg"
+ )
+ (inline
+  "docs/porting.borg"
+ )
+ (inline
+  "docs/lib.borg"
+ )
+ (inline
+  "docs/parity.borg"
+ )
+ (inline
+  "docs/generation.borg"
+ )
+)

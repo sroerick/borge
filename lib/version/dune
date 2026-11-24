@@ -1,0 +1,3 @@
+(library
+ (name borge_version)
+ (modules version))

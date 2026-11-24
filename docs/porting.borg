@@ -1,0 +1,70 @@
+(project porting
+ (status planned)
+ (doc (|
+    How the green-room rebuild consumes borge 1.0. Source of record:
+    ../borge at whatever its current HEAD is. The 1.0 binary in the
+    poohstack opam switch is the language-compat oracle.
+  |))
+ (section order
+  (status in-progress)
+  (doc (|
+      Build order, each step independently verifiable:
+
+      1. Language: port lib/lang (ast, lexer, parser, print, error,
+         balance) and lib/format (nodes, fmt, normalize). Nothing
+         else exists yet; CLI hosts balance/parse/fmt only.
+         Acceptance: cross-implementation fmt diff vs 1.0 is empty
+         (docs/sexp.borg, acceptance).
+      2. Facts: fact storage and queries, spec-fact emitter
+         (docs/facts.borg). Acceptance: `borge facts` over this
+         repo, byte-stable.
+      3. OCaml adapter: compiler-libs parsetree walk
+         (docs/adapters.borg). Replaces 1.0 surface.ml; delete that
+         pattern, do not port the regexes.
+      4. Dune adapter: port dune_parse.ml, emit facts.
+      5. Rules: spec-rules, then ocaml default pack, then drift
+         command surfaces (docs/rules.borg).
+      6. Remaining CLI: stats, report, nodes, normalize, inline,
+         print, book.
+      7. Typedtree layer, only when a rule asks for it.
+
+      Each step flips its section here and in docs/*.borg to
+      (status implemented) with the commit that proves it.
+    |))
+  (subsection deferred
+   (status planned)
+   (doc (|
+       Deferred by design, each with its gate:
+       - typedtree layer (p1 facts): runs only when an active rule
+         declares p1 depth; every current rule is p0.
+       - user-defined rules: after built-ins stay green on this repo
+         and ../borge.
+       - Go and Rust adapters: after the OCaml pack is green on self.
+       - generation admission rules: nothing generates yet; book is
+         the reference projection.
+     |))
+  )
+ )
+ (section what-not-to-port
+  (status planned)
+  (doc (|
+      From ../borge/lib and ../borge/bin/cmd: lock, merge, inbox,
+      distributed, bug, generate, review, and the commands listed in
+      docs/cli.borg absent-commands. Also do not port lib/db for
+      now: the DB DSL is spec-driven codegen, orthogonal to this
+      tool; it may return later as a projection
+      (docs/generation.borg). If a 1.0 module is not named under
+      "order" step 1-6, ask before porting it.
+    |))
+ )
+ (section dogfood
+  (status planned)
+  (doc (|
+      Once rules land, borge 2 checks borge 2: this repository is
+      the first test project, then ../borge itself. Expected results
+      on ../borge: module-has-spec and orphan-source will flag the
+      orchestration code, which is correct behavior, and is also
+      the demolition map for the 1.0 repo.
+    |))
+ )
+)

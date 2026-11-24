@@ -1,0 +1,36 @@
+(project generation
+ (status planned)
+ (doc (|
+    Core never writes source code. Deterministic generation is not
+    ruled out; it is admitted only as a downstream projection, under
+    three gates.
+  |))
+ (section admission-rules
+  (status planned)
+  (doc (|
+      A generator is admitted only when all three hold:
+
+      1. One-way. The output is an artifact fully rewritten each
+         run, never merged into human-edited code.
+      2. Ownership enforced by rule, not courtesy. Generated regions
+         are marked; a drift rule fails on any human edit inside one.
+         Borge's own checking is what makes generation safe, so
+         generation is a consumer of the tool, not a feature in it.
+      3. Downstream of the store. A generator reads specs and facts
+         and writes a file outside the check pipeline. It can live
+         in a separate package entirely.
+
+      Shapes that pass: SQL DDL from a db spec, type stubs, API
+      bindings from a spec of record. Shapes that fail: scaffold-
+      and-customize, agent-written regions a human keeps editing.
+    |))
+ )
+ (section reference-projection
+  (status planned)
+  (doc (|
+      `borge book` is the reference projection: fully owned output,
+      full rewrite each run, never human-edited. Any future
+      generation tool must look like book shaped differently.
+    |))
+ )
+)
