@@ -299,6 +299,28 @@ let test_rule_orphan_section () =
   let issues = Borge_rules.Spec_rules.orphan_section (ctx_of facts) in
   Alcotest.(check int) "unknown and missing status" 2 (List.length issues)
 
+(* A top-level section without its own status inherits the project status
+   (the first status before any section), as pp-borge's work index reads it.
+   A subsection does not inherit, and a status after the first section is a
+   section's, not the project's. *)
+let test_rule_orphan_section_inherits_project_status () =
+  let facts =
+    [
+      fact "status-value" "p.borg" (pos 3 2) [ atom "partial" ];
+      fact "section" "p.borg" (pos 5 2) [ atom "wrapper" ];
+      fact "subsection" "p.borg" (pos 7 3) [ atom "child" ];
+      fact "section" "q.borg" (pos 2 2) [ atom "first" ];
+      fact "status-value" "q.borg" (pos 3 3) [ atom "planned" ];
+      fact "section" "q.borg" (pos 9 2) [ atom "second" ];
+    ]
+  in
+  let issues = Borge_rules.Spec_rules.orphan_section (ctx_of facts) in
+  Alcotest.(check (list string)) "only the subsection and q's sections"
+    [ "section child has no status"; "section first has no status";
+      "section second has no status" ]
+    (List.sort compare
+       (List.map (fun (i : Borge_rules.Rules.issue) -> i.message) issues))
+
 let test_rule_module_has_spec () =
   let stanza =
     fact "stanza" "lib/dune" (pos 1 1)
@@ -489,6 +511,8 @@ let () =
       ("dune", [ Alcotest.test_case "stanza facts" `Quick test_dune_facts ]);
       ( "rules",
         [ Alcotest.test_case "orphan-section" `Quick test_rule_orphan_section;
+          Alcotest.test_case "orphan-section inherits project status" `Quick
+            test_rule_orphan_section_inherits_project_status;
           Alcotest.test_case "module-has-spec" `Quick test_rule_module_has_spec;
           Alcotest.test_case "surface-drift" `Quick test_rule_surface_drift;
           Alcotest.test_case "orphan-source" `Quick test_rule_orphan_source;

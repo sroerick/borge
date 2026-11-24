@@ -33,13 +33,38 @@ let section_name (f : Facts.fact) =
 
 let is_section (f : Facts.fact) = f.kind = "section" || f.kind = "subsection"
 
-(** Every section carries a status from the known vocabulary. *)
+(** A file's project status: the first status-value before its first
+    section. pp-borge's work index reads the same rule (project_work.py,
+    fact_root_status), and a top-level section without its own status
+    inherits it there; lint agrees so the two never disagree. *)
+let project_status ctx path =
+  let in_file kind (f : Facts.fact) = f.path = path && f.kind = kind in
+  let first_section =
+    List.fold_left
+      (fun acc (f : Facts.fact) ->
+        if f.path = path && is_section f then min acc f.pos.line else acc)
+      max_int ctx.facts
+  in
+  ctx.facts
+  |> List.filter (in_file "status-value")
+  |> List.filter (fun (f : Facts.fact) -> f.pos.line < first_section)
+  |> List.sort (fun (a : Facts.fact) b -> compare a.pos.line b.pos.line)
+  |> List.find_map (fun (f : Facts.fact) ->
+         match f.payload with Borge_lang.Ast.Atom (_, v) :: _ -> Some v | _ -> None)
+
+(** Every section carries a status from the known vocabulary, its own or,
+    for a top-level section, its project's. *)
 let orphan_section ctx =
   ctx.facts
   |> List.filter is_section
   |> List.concat_map (fun f ->
          let name = match section_name f with Some n -> n | None -> "?" in
-         match payload_status f with
+         let inherited =
+           if f.kind = "section" then project_status ctx f.path else None
+         in
+         match
+           (match payload_status f with Some s -> Some s | None -> inherited)
+         with
          | None ->
              [ issue ~pos:f.pos ~rule:"orphan-section" ~severity:Error
                  ~path:f.path
