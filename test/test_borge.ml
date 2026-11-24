@@ -290,6 +290,10 @@ let test_rule_orphan_section () =
       fact "section" "x.borg" (pos 3 1)
         [ atom "thing"; lst [ atom "status"; atom "bogus" ] ];
       fact "section" "x.borg" (pos 5 1) [ atom "other" ];
+      (* partial is part of the vocabulary: pp-borge's work index and
+         borge report both carry it, so lint must not call it unknown *)
+      fact "section" "x.borg" (pos 7 1)
+        [ atom "half"; lst [ atom "status"; atom "partial" ] ];
     ]
   in
   let issues = Borge_rules.Spec_rules.orphan_section (ctx_of facts) in

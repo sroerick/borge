@@ -24,7 +24,8 @@
       Rules over spec facts alone (the lint half):
       - structural-balance: handled pre-store by balance/parse
       - orphan-section: section with no status, or status outside the
-        known vocabulary (planned, in-progress, implemented, verified)
+        known vocabulary (planned, in-progress, partial, implemented,
+        verified, deprecated)
       - inline-tree-integrity: every .borg either inlined from a parent
         or explicitly (no-inline), exactly one root
       - comment-integrity: annotated comments with unknown-authorship
