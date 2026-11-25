@@ -5,8 +5,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 bin=_build/default/bin/borge.exe
 
-dune build @install
-dune runtest --force
+# --root . keeps the gate on borge's own dune project when this tree lives
+# inside the wyo monorepo, whose root dune project excludes borge/.
+dune build --root . @install
+dune runtest --root . --force
 
 "$bin" lint .
 "$bin" check . > /dev/null
