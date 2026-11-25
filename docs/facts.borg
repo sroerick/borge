@@ -24,8 +24,25 @@
   (status implemented)
   (doc (|
       Emitted by parsing .borg files. Vocabulary:
-      (section PATH pos NAME (status S) (doc-exists BOOL))
+      (section PATH pos NAME (status S) (doc-exists BOOL)
+        (path-segment "...")* (execution-declared BOOL)
+        (execution-scope "...")* (execution-kind "...")*
+        (depends "...")* (verification-declared BOOL))
       (subsection ...) same shape
+
+      Every section/subsection fact carries one path-segment per name from
+      its top-level section through itself, in source order. This is the only
+      representation of section ancestry; consumers never infer it from
+      indentation or source positions.
+
+      execution-declared is true for each direct (execution ...) child and
+      false otherwise. When execution is declared, execution-scope and
+      execution-kind expose the declaration's scope/kind values, and each
+      depends value is preserved as one string. No requirement prose is
+      copied into a fact. verification-declared records whether the same
+      node has a direct nonempty (verify ...) form, whether or not it is an
+      execution node. These facts are declarative only: Borge does not know
+      execution state, scheduling, agents, locks, or merge queues.
       (inline-edge PATH pos PARENT CHILD)
       (comment PATH pos (author A) (type T))
       (status-value PATH pos S)

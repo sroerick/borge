@@ -55,6 +55,43 @@ let has_doc = function
         children
   | _ -> false
 
+let children = function Ast.List (_, xs) -> xs | _ -> []
+
+let declarations keyword node =
+  List.filter
+    (fun form ->
+      match form with
+      | Ast.List (_, Ast.Atom (_, k) :: _) -> k = keyword
+      | _ -> false)
+    (children node)
+
+let has_verify node =
+  List.exists
+    (fun form ->
+      match form with
+      | Ast.List (_, Ast.Atom (_, "verify") :: _ :: _) -> true
+      | _ -> false)
+    (children node)
+
+let execution_metadata declaration =
+  List.concat_map
+    (fun form ->
+      match form with
+      | Ast.List (_, Ast.Atom (_, "scope") :: [ value ]) ->
+          (match atom_of value with
+          | Some scope when scope <> "" -> [ ("execution-scope", scope) ]
+          | _ -> [])
+      | Ast.List (_, Ast.Atom (_, "kind") :: [ value ]) ->
+          (match atom_of value with
+          | Some kind when kind <> "" -> [ ("execution-kind", kind) ]
+          | _ -> [])
+      | Ast.List (_, Ast.Atom (_, "depends") :: [ value ]) ->
+          (match atom_of value with
+          | Some dependency when dependency <> "" -> [ ("depends", dependency) ]
+          | _ -> [])
+      | _ -> [])
+    (children declaration)
+
 let a pos s = Ast.Atom (pos, s)
 let s_ pos v = Ast.String (pos, Ast.Quoted { q_content = v })
 let l pos xs = Ast.List (pos, xs)
@@ -62,12 +99,17 @@ let l pos xs = Ast.List (pos, xs)
 (** Resolve an inline path against the directory of its parent, keeping
     the result relative (no leading cwd). *)
 let resolve parent child =
-  Filename.concat (Filename.dirname parent) child
-  |> String.split_on_char '/'
-  |> List.filter (fun s -> s <> "" && s <> ".")
-  |> String.concat "/"
+  let combined = Filename.concat (Filename.dirname parent) child in
+  let absolute = String.length combined > 0 && combined.[0] = '/' in
+  let normalized =
+    combined
+    |> String.split_on_char '/'
+    |> List.filter (fun s -> s <> "" && s <> ".")
+    |> String.concat "/"
+  in
+  (if absolute then "/" else "") ^ normalized
 
-let section_fact ~kind ~path node =
+let section_fact ~kind ~path ~node_path node =
   match node with
   | Ast.List (pos, _) ->
       let name =
@@ -83,18 +125,58 @@ let section_fact ~kind ~path node =
       let doc =
         [ l pos [ a pos "doc-exists"; a pos (if has_doc node then "true" else "false") ] ]
       in
-      [ make ~kind ~path ~pos ~payload:(name @ status @ doc) ]
+      let segments = List.map (fun part -> l pos [ a pos "path-segment"; s_ pos part ]) node_path in
+      let executions = declarations "execution" node in
+      let declaration =
+        if executions = [] then
+          [ l pos [ a pos "execution-declared"; a pos "false" ] ]
+        else
+          List.map
+            (fun _ -> l pos [ a pos "execution-declared"; a pos "true" ])
+            executions
+      in
+      let execution =
+        List.concat_map
+          (fun declaration ->
+            List.map
+              (fun (key, value) -> l pos [ a pos key; s_ pos value ])
+              (execution_metadata declaration))
+          executions
+      in
+      let verification =
+        [ l pos
+            [ a pos "verification-declared";
+              a pos (if has_verify node then "true" else "false") ] ]
+      in
+      [ make ~kind ~path ~pos
+          ~payload:
+            (name @ status @ doc @ segments @ declaration @ execution
+           @ verification) ]
   | _ -> []
 
 let of_file ~path (file : Ast.file) =
   let facts = ref [] in
   let emit f = facts := f :: !facts in
-  (* Sections live inside the project form, so scan the whole tree. *)
+  (* Sections live inside the project form. One ancestry-aware walk emits
+     their facts; the second, generic walk handles the remaining vocabulary. *)
+  let rec walk_sections ancestors sexp =
+    match sexp with
+    | Ast.List (_, Ast.Atom (_, ("section" | "subsection" as kind)) :: _) ->
+        let node_path =
+          match name_of sexp with Some name -> ancestors @ [ name ] | None -> ancestors
+        in
+        List.iter emit (section_fact ~kind ~path ~node_path sexp);
+        List.iter (walk_sections node_path) (children sexp)
+    | Ast.List (_, xs) -> List.iter (walk_sections ancestors) xs
+    | _ -> ()
+  in
+  List.iter
+    (fun (swc : Ast.sexp_with_comments) -> walk_sections [] swc.node)
+    file.top_level;
   Ast.fold_sexps file ()
     (fun () sexp ->
       match sexp with
-      | Ast.List (_, Ast.Atom (_, ("section" | "subsection" as kind)) :: _) ->
-          List.iter emit (section_fact ~kind ~path sexp);
+      | Ast.List (_, Ast.Atom (_, ("section" | "subsection")) :: _) ->
           (match (name_of sexp, exports_of sexp) with
           | Some name, Some exports ->
               let pos = Ast.start_pos_of sexp in

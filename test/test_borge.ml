@@ -150,6 +150,25 @@ let test_facts_parse_back () =
           Alcotest.failf "unparseable fact %s: %s" line e.message)
     (facts_of_project ())
 
+let test_inline_fact_preserves_absolute_parent () =
+  let facts =
+    Borge_facts.Spec_facts.of_file ~path:"/tmp/project/root.borg"
+      (Borge_lang.Parse.parse_file
+         {|(project root (inline "docs/x.borg"))|})
+  in
+  let edge =
+    List.find
+      (fun (f : Borge_facts.Facts.fact) -> f.kind = "inline-edge")
+      facts
+  in
+  let child =
+    match List.rev edge.Borge_facts.Facts.payload with
+    | Borge_lang.Ast.String (_, Borge_lang.Ast.Quoted q) :: _ -> q.q_content
+    | _ -> Alcotest.fail "inline child is not a string"
+  in
+  Alcotest.(check string) "absolute inline child preserved"
+    "/tmp/project/docs/x.borg" child
+
 let test_facts_store () =
   let t = Borge_facts.Facts.create () in
   let pos = { Borge_lang.Ast.line = 1; col = 1; offset = 0 } in
@@ -161,6 +180,187 @@ let test_facts_store () =
   Alcotest.(check int) "count" 3 (Borge_facts.Facts.count t);
   Alcotest.(check int) "by_kind" 2
     (List.length (Borge_facts.Facts.by_kind t "section"))
+
+let pos line col = { Borge_lang.Ast.line; col; offset = 0 }
+
+let atom s = Borge_lang.Ast.Atom (pos 1 1, s)
+let lst xs = Borge_lang.Ast.List (pos 1 1, xs)
+
+let fact kind path p payload =
+  Borge_facts.Facts.make ~kind ~path ~pos:p ~payload
+
+let ctx_of facts =
+  {
+    Borge_rules.Rules.facts = facts;
+    borg_files = [];
+    ocaml_files = [];
+    root = ".";
+  }
+
+let execution_sample =
+  {|(project execution-sample
+ (status planned)
+ (section interface
+  (status planned)
+  (subsection library
+   (status planned)
+   (subsection package
+    (doc "package")
+    (status planned)
+    (execution (scope m1) (kind code))
+    (verify (test "build the package")))
+   (subsection package-smoke
+    (doc "package smoke")
+    (status planned)
+    (execution
+     (scope m1)
+     (kind test)
+     (depends "spec.example#interface/library/package"))
+    (verify (test "run the package smoke test"))))))
+|}
+
+let execution_facts_at path source =
+  Borge_facts.Spec_facts.of_file ~path
+    (Borge_lang.Parse.parse_file source)
+
+let execution_facts = execution_facts_at "execution.borg"
+
+let string_contains needle haystack =
+  let n = String.length needle and h = String.length haystack in
+  let rec go i = i + n <= h && (String.sub haystack i n = needle || go (i + 1)) in
+  go 0
+
+let test_execution_facts () =
+  let rendered =
+    List.map Borge_facts.Facts.to_string (execution_facts execution_sample)
+  in
+  Alcotest.(check bool) "full nested package path" true
+    (List.exists
+       (string_contains
+          "(path-segment \"interface\") (path-segment \"library\") (path-segment \"package\")")
+       rendered);
+  Alcotest.(check bool) "package execution metadata" true
+    (List.exists
+       (fun line ->
+         string_contains "(execution-scope \"m1\")" line
+         && string_contains "(execution-kind \"code\")" line)
+       rendered);
+  Alcotest.(check bool) "dependency metadata" true
+    (List.exists
+       (string_contains
+          "(depends \"spec.example#interface/library/package\")")
+       rendered);
+  Alcotest.(check bool) "library is not executable" true
+    (List.exists
+       (fun line ->
+         string_contains "(path-segment \"library\")" line
+         && string_contains "(execution-declared false)" line
+         && string_contains "(verification-declared false)" line)
+       rendered);
+  Alcotest.(check bool) "no verification prose in facts" false
+    (List.exists (string_contains "build the package") rendered);
+  Alcotest.(check int) "valid nested code and test leaves" 0
+    (List.length
+       (Borge_rules.Spec_rules.execution_contract
+          (ctx_of (execution_facts execution_sample))))
+
+let execution_issue_count source =
+  List.length
+    (Borge_rules.Spec_rules.execution_contract
+       (ctx_of (execution_facts source)))
+
+let test_execution_contract_scopes_ancestry_to_each_file () =
+  let leaf =
+    {|(project leaf
+ (section shared
+  (execution (scope m1) (kind code))
+  (verify (test "verify leaf"))))|}
+  in
+  let unrelated_child =
+    {|(project other
+ (section shared
+  (subsection child
+   (status planned))))|}
+  in
+  Alcotest.(check int) "another file cannot make this leaf an aggregate" 0
+    (List.length
+       (Borge_rules.Spec_rules.execution_contract
+          (ctx_of
+             (execution_facts_at "a.borg" leaf
+              @ execution_facts_at "b.borg" unrelated_child))));
+  Alcotest.(check int) "a same-file child still rejects the aggregate" 1
+    (List.length
+       (Borge_rules.Spec_rules.execution_contract
+          (ctx_of
+             (execution_facts_at "a.borg" leaf
+              @ execution_facts_at "a.borg" unrelated_child))))
+
+let test_execution_contract_rejects_aggregate () =
+  let source =
+    {|(project bad
+ (execution (scope m1) (kind code))
+ (section wrapper
+  (execution (scope m1) (kind code))
+  (verify (test "wrapper verify"))
+  (subsection child
+   (status planned))))|}
+  in
+  Alcotest.(check int) "aggregate execution is rejected" 1
+    (execution_issue_count source)
+
+let test_execution_contract_rejects_missing_scope_and_verify () =
+  let source =
+    {|(project bad
+ (section leaf
+  (execution (kind code))))|}
+  in
+  Alcotest.(check int) "missing scope and own verify" 2
+    (execution_issue_count source)
+
+let test_execution_contract_rejects_empty_verify () =
+  let source =
+    {|(project bad
+ (section leaf
+  (execution (scope m1) (kind code))
+  (verify)))|}
+  in
+  Alcotest.(check int) "empty verification is no verification" 1
+    (execution_issue_count source)
+
+let test_execution_contract_rejects_bad_kind () =
+  let source =
+    {|(project bad
+ (section leaf
+  (execution (scope m1) (kind epic))
+  (verify (test "verify leaf"))))|}
+  in
+  Alcotest.(check int) "unknown execution kind" 1
+    (execution_issue_count source)
+
+let test_execution_contract_rejects_duplicate_declarations () =
+  let source =
+    {|(project bad
+ (section leaf
+  (execution (scope m1) (kind code))
+  (execution (scope m1) (kind code))
+  (verify (test "verify leaf"))))|}
+  in
+  Alcotest.(check int) "duplicate execution declarations" 3
+    (execution_issue_count source)
+
+let test_execution_contract_rejects_duplicate_dependencies () =
+  let source =
+    {|(project bad
+ (section leaf
+  (execution
+   (scope m1)
+   (kind test)
+   (depends "spec.example#chapter/code")
+   (depends "spec.example#chapter/code"))
+  (verify (test "verify leaf"))))|}
+  in
+  Alcotest.(check int) "duplicate dependencies" 1
+    (execution_issue_count source)
 
 (* --- ocaml adapter -------------------------------------------------- *)
 
@@ -267,22 +467,6 @@ let test_dune_facts () =
       "executables (name main)"; "test (name demo_test)" ]
 
 (* --- rules ---------------------------------------------------------- *)
-
-let pos line col = { Borge_lang.Ast.line; col; offset = 0 }
-
-let atom s = Borge_lang.Ast.Atom (pos 1 1, s)
-let lst xs = Borge_lang.Ast.List (pos 1 1, xs)
-
-let fact kind path p payload =
-  Borge_facts.Facts.make ~kind ~path ~pos:p ~payload
-
-let ctx_of facts =
-  {
-    Borge_rules.Rules.facts = facts;
-    borg_files = [];
-    ocaml_files = [];
-    root = ".";
-  }
 
 let test_rule_orphan_section () =
   let facts =
@@ -502,9 +686,12 @@ let () =
       ("tree", [ Alcotest.test_case "inline tree coherent" `Quick test_inline_tree ]);
       ( "facts",
         [ Alcotest.test_case "vocabulary coverage" `Quick test_facts_vocabulary;
+          Alcotest.test_case "absolute inline paths" `Quick
+            test_inline_fact_preserves_absolute_parent;
           Alcotest.test_case "deterministic" `Quick test_facts_deterministic;
           Alcotest.test_case "facts parse back" `Quick test_facts_parse_back;
-          Alcotest.test_case "store queries" `Quick test_facts_store ] );
+          Alcotest.test_case "store queries" `Quick test_facts_store;
+          Alcotest.test_case "nested execution facts" `Quick test_execution_facts ] );
       ( "ocaml",
         [ Alcotest.test_case "parsetree facts" `Quick test_ocaml_facts;
           Alcotest.test_case "interface facts" `Quick test_ocaml_interface_facts ] );
@@ -518,7 +705,21 @@ let () =
           Alcotest.test_case "orphan-source" `Quick test_rule_orphan_source;
           Alcotest.test_case "orphan-source include_subdirs" `Quick
             test_rule_orphan_source_include_subdirs;
-            Alcotest.test_case "comment-integrity" `Quick test_rule_comment_integrity ] );
+          Alcotest.test_case "execution-contract ancestry is file-local" `Quick
+            test_execution_contract_scopes_ancestry_to_each_file;
+          Alcotest.test_case "execution-contract rejects aggregate" `Quick
+            test_execution_contract_rejects_aggregate;
+          Alcotest.test_case "execution-contract requires scope and verify" `Quick
+            test_execution_contract_rejects_missing_scope_and_verify;
+          Alcotest.test_case "execution-contract rejects empty verify" `Quick
+            test_execution_contract_rejects_empty_verify;
+          Alcotest.test_case "execution-contract rejects bad kind" `Quick
+            test_execution_contract_rejects_bad_kind;
+          Alcotest.test_case "execution-contract rejects duplicate declarations" `Quick
+            test_execution_contract_rejects_duplicate_declarations;
+          Alcotest.test_case "execution-contract rejects duplicate dependencies" `Quick
+            test_execution_contract_rejects_duplicate_dependencies;
+          Alcotest.test_case "comment-integrity" `Quick test_rule_comment_integrity ] );
         ( "cli",
           [ Alcotest.test_case "count sections" `Quick test_count_sections;
             Alcotest.test_case "json stable" `Quick test_json_stable;

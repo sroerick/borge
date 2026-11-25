@@ -30,7 +30,13 @@
         section), the rule pp-borge's work index already reads.
       - inline-tree-integrity: every .borg either inlined from a parent
         or explicitly (no-inline), exactly one root
-      - comment-integrity: annotated comments with unknown-authorship
+      - execution-contract: a declared executable node is a leaf within its own
+       canonical file (cross-file inline containment is separate), has exactly
+       one execution declaration and a nonempty scope, declares kind code or
+       test, has its own nonempty verify form, and has no duplicate depends
+       values. Readiness policy, dependency resolution, scheduling, and
+       execution state are deliberately outside Borge.
+       - comment-integrity: annotated comments with unknown-authorship
         edits vs git baseline (1.0's deleted-human-comment rule,
         kept; the only rule allowed to read git history)
     |))

@@ -75,6 +75,85 @@ let orphan_section ctx =
                  (Printf.sprintf "section %s has unknown status %s" name s) ]
          | Some _ -> [])
 
+(** Flat execution metadata emitted by Spec_facts. These readers deliberately
+    know only declaration facts, never requirement prose or execution state. *)
+let payload_values key (f : Facts.fact) =
+  List.filter_map
+    (fun p ->
+      match p with
+      | Borge_lang.Ast.List (_, Borge_lang.Ast.Atom (_, k) :: [ value ])
+        when k = key ->
+          (match value with
+          | Borge_lang.Ast.Atom (_, v) -> Some v
+          | Borge_lang.Ast.String (_, sv) ->
+              (match sv with
+              | Borge_lang.Ast.Quoted q -> Some q.q_content
+              | Borge_lang.Ast.Verbatim v -> Some v.v_content)
+          | _ -> None)
+      | _ -> None)
+    f.payload
+
+let node_path f = payload_values "path-segment" f
+
+let execution_contract ctx =
+  let sections = List.filter is_section ctx.facts in
+  List.concat_map
+    (fun (f : Facts.fact) ->
+      let declarations = payload_values "execution-declared" f in
+      if List.for_all (( = ) "false") declarations then []
+      else
+        let path = node_path f in
+        let display = String.concat "/" path in
+        let errors = ref [] in
+        let add message =
+          errors :=
+            issue ~pos:f.pos ~rule:"execution-contract" ~severity:Error
+              ~path:f.path message
+            :: !errors
+        in
+        if path = [] then add "executable node has no canonical node path";
+        if List.length declarations <> 1 then
+          add
+            (Printf.sprintf "executable node %s has %d execution declarations, want 1"
+               display (List.length declarations));
+        if
+          List.exists
+            (fun (other : Facts.fact) ->
+              if other.path <> f.path then false
+              else
+                let other_path = node_path other in
+                List.length other_path > List.length path
+                &&
+                let rec prefix xs ys =
+                  match (xs, ys) with
+                  | [], _ -> true
+                  | x :: xs, y :: ys when x = y -> prefix xs ys
+                  | _ -> false
+                in
+                prefix path other_path)
+            sections
+        then add (Printf.sprintf "executable node %s is not a leaf" display);
+        let scopes = payload_values "execution-scope" f in
+        if List.length scopes <> 1 || List.hd scopes = "" then
+          add
+            (Printf.sprintf "executable node %s must declare exactly one nonempty scope"
+               display);
+        let kinds = payload_values "execution-kind" f in
+        if List.length kinds <> 1 || not (List.mem (List.hd kinds) [ "code"; "test" ]) then
+          add
+            (Printf.sprintf "executable node %s must declare kind code or test"
+               display);
+        if payload_values "verification-declared" f <> [ "true" ] then
+          add
+            (Printf.sprintf "executable node %s has no verification of its own"
+               display);
+        let dependencies = payload_values "depends" f in
+        if List.length (List.sort_uniq String.compare dependencies)
+           <> List.length dependencies
+        then add (Printf.sprintf "executable node %s has duplicate dependencies" display);
+        List.rev !errors)
+    sections
+
 (** Every .borg file is either inlined from a parent or declares
     (no-inline); exactly one root per tree; inline cycles and missing
     children are structural errors. This check is pre-store by design:
@@ -210,6 +289,12 @@ let spec_rules : Rules.rule list =
       severity = Error;
       depth = P0;
       run = orphan_section;
+    };
+    {
+      id = "execution-contract";
+      severity = Error;
+      depth = P0;
+      run = execution_contract;
     };
     {
       id = "inline-tree-integrity";
