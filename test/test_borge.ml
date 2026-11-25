@@ -353,6 +353,32 @@ let test_rule_surface_drift () =
   (* b exported but undefined; c defined but not exported *)
   Alcotest.(check int) "two drift issues" 2 (List.length issues)
 
+(* Two projects in one tree can each hold a module with the same name
+   (borge/lib/lang/ast.ml and pp/lisp/lib/ast.ml). A spec section
+   describes the definition file nearest it, so the far project's
+   definitions are not this section's surface and must not drift. *)
+let test_rule_surface_drift_nearest_module () =
+  let exports =
+    fact "exports" "borge/docs/sexp.borg" (pos 1 1)
+      [ atom "ast"; lst [ atom "pos"; atom "sexp" ] ]
+  in
+  let vb path name =
+    fact "value-binding" path (pos 1 1)
+      [ atom name; lst [ atom "rec"; atom "false" ] ]
+  in
+  let issues =
+    Borge_rules.Ocaml_rules.surface_drift
+      (ctx_of
+         [
+           exports;
+           vb "borge/lib/lang/ast.ml" "pos";
+           vb "borge/lib/lang/ast.ml" "sexp";
+           vb "pp/lisp/lib/ast.ml" "interp_error";
+         ])
+  in
+  Alcotest.(check int) "the far module is not this spec's surface" 0
+    (List.length issues)
+
 let test_rule_orphan_source () =
   let stanza =
     fact "stanza" "lib/dune" (pos 1 1)
@@ -515,6 +541,8 @@ let () =
             test_rule_orphan_section_inherits_project_status;
           Alcotest.test_case "module-has-spec" `Quick test_rule_module_has_spec;
           Alcotest.test_case "surface-drift" `Quick test_rule_surface_drift;
+          Alcotest.test_case "surface-drift nearest module" `Quick
+            test_rule_surface_drift_nearest_module;
           Alcotest.test_case "orphan-source" `Quick test_rule_orphan_source;
           Alcotest.test_case "orphan-source include_subdirs" `Quick
             test_rule_orphan_source_include_subdirs;

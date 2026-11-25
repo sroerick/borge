@@ -140,13 +140,42 @@ let orphan_source ctx =
 
 (** Exported-but-undefined and defined-but-unexported, for sections that
     declare (exports ...). Vacuous when no section declares exports. *)
+let path_parts p =
+  String.split_on_char '/' p
+  |> List.filter (fun c -> c <> "" && c <> ".")
+
+(* How many leading path components two paths share. *)
+let common_prefix_steps a b =
+  let rec go n xs ys =
+    match (xs, ys) with
+    | x :: xs, y :: ys when x = y -> go (n + 1) xs ys
+    | _ -> n
+  in
+  go 0 (path_parts a) (path_parts b)
+
 let surface_drift ctx =
-  let defined_for name =
-    ctx.facts
+  (* Two projects in one tree can each hold a module with the same name
+     (borge/lib/lang/ast.ml and pp/lisp/lib/ast.ml are an example). A
+     section describes the definition file nearest it, so only candidates
+     sharing the longest leading path with the spec count; when the spec
+     shares no path with any candidate, all candidates count, as before. *)
+  let defined_for spec_path name =
+    let candidates =
+      ctx.facts
+      |> List.filter (fun (f : Facts.fact) ->
+             (f.kind = "value-binding" || f.kind = "type-decl"
+             || f.kind = "exception-decl")
+             && norm (Filename.remove_extension (Filename.basename f.path)) = name)
+    in
+    let spec_dir = Filename.dirname spec_path in
+    let best =
+      List.fold_left
+        (fun acc (f : Facts.fact) -> max acc (common_prefix_steps spec_dir f.path))
+        0 candidates
+    in
+    candidates
     |> List.filter (fun (f : Facts.fact) ->
-           (f.kind = "value-binding" || f.kind = "type-decl"
-           || f.kind = "exception-decl")
-           && norm (Filename.remove_extension (Filename.basename f.path)) = name)
+           best = 0 || common_prefix_steps spec_dir f.path = best)
     |> List.filter_map (fun (f : Facts.fact) ->
            List.find_map
              (fun p ->
