@@ -852,6 +852,44 @@ let test_status_render_and_check () =
   | Error msg -> Alcotest.fail msg
   | Ok res ->
       Alcotest.(check int) "clean after render" 0 (List.length res.diagnostics));
+  (* empty evidence map with --evidence FILE must flag implemented as stale (derived=planned) *)
+  let empty_ev_path = Filename.concat dir "empty_ev.json" in
+  Util.write_file empty_ev_path {|{"nodes":{}}|};
+  Util.write_file spec_path
+    {|(project demo
+ (section alpha
+  (status planned)
+  (subsection leaf
+   ; keep this comment inside leaf
+   (doc "do the thing")
+   (execution (scope m1) (kind code))
+   (verify (test "dune runtest"))
+   (status implemented))))
+|};
+  (match
+     Borge_facts.Status_render.run ~paths:[ spec_path ]
+       ~evidence_path:(Some empty_ev_path) ~check:true
+   with
+  | Error msg -> Alcotest.fail msg
+  | Ok res ->
+      Alcotest.(check int) "missing evidence flags implemented as stale" 1
+        (List.length res.diagnostics));
+  (* rendering preserves nested comment inside the subsection when status is last child *)
+  (match
+     Borge_facts.Status_render.run ~paths:[ spec_path ]
+       ~evidence_path:(Some empty_ev_path) ~check:false
+   with
+  | Error msg -> Alcotest.fail msg
+  | Ok _ ->
+      let rendered = Util.read_file spec_path in
+      let idx_comment =
+        Str.search_forward (Str.regexp_string "; keep this comment inside leaf") rendered 0
+      in
+      let idx_status =
+        Str.search_forward (Str.regexp_string "(status planned)") rendered idx_comment
+      in
+      Alcotest.(check bool) "comment stays before trailing status" true
+        (idx_comment < idx_status));
   (* partial on executable leaf is refused when checking without evidence *)
   Util.write_file spec_path
     {|(project demo
@@ -872,6 +910,7 @@ let test_status_render_and_check () =
       Alcotest.(check int) "partial refused" 1 (List.length res.diagnostics));
   Sys.remove spec_path;
   Sys.remove ev_path;
+  Sys.remove empty_ev_path;
   Unix.rmdir dir
 
 let test_walk_files_skips_claude_worktrees () =

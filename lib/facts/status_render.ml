@@ -93,11 +93,12 @@ let load_evidence path =
         Ok tbl
       with e -> Error (Printexc.to_string e))
 
-let derive_status ~node_sha ~verify_sha ~stored ev =
+let derive_status ~has_evidence ~node_sha ~verify_sha ~stored ev =
   match stored with
   | Some "deprecated" -> Ok "deprecated"
   | _ -> (
       match ev with
+      | None when has_evidence -> Ok "planned"
       | None -> (
           match stored with
           | Some "partial" -> Error "partial is never allowed on an executable leaf"
@@ -117,27 +118,36 @@ let derive_status ~node_sha ~verify_sha ~stored ev =
               else if node_match && e.lease_live then Ok "in-progress"
               else Ok "planned"))
 
+let make_status_form pos new_status =
+  Ast.List (pos, [ Ast.Atom (pos, "status"); Ast.Atom (pos, new_status) ])
+
 let replace_or_insert_status pos forms new_status =
-  let status_form =
-    Ast.List (pos, [ Ast.Atom (pos, "status"); Ast.Atom (pos, new_status) ])
-  in
   let replaced = ref false in
   let out =
     List.map
       (fun f ->
         if keyword_of f = Some "status" then (
           replaced := true;
-          status_form)
+          let fpos =
+            match f with
+            | Ast.List (p, _) | Ast.Atom (p, _) | Ast.String (p, _) -> p
+          in
+          make_status_form fpos new_status)
         else f)
       forms
   in
   if !replaced then out
   else
     match out with
-    | head :: name :: rest -> head :: name :: status_form :: rest
-    | other -> other @ [ status_form ]
+    | head :: name :: rest ->
+        let ins_pos =
+          match name with
+          | Ast.List (p, _) | Ast.Atom (p, _) | Ast.String (p, _) -> p
+        in
+        head :: name :: make_status_form ins_pos new_status :: rest
+    | other -> other @ [ make_status_form pos new_status ]
 
-let process_file ~path ~evidence ~apply =
+let process_file ~path ~evidence ~has_evidence ~apply =
   let text = Util.read_file path in
   let file_ast = Parse.parse_file text in
   let diags = ref [] in
@@ -175,7 +185,7 @@ let process_file ~path ~evidence ~apply =
                   | Some _ as hit -> hit
                   | None -> Hashtbl.find_opt evidence section_path
                 in
-                match derive_status ~node_sha ~verify_sha ~stored ev with
+                match derive_status ~has_evidence ~node_sha ~verify_sha ~stored ev with
                 | Error msg ->
                     diags :=
                       {
@@ -227,9 +237,10 @@ let run ~paths ~evidence_path ~check =
       let total_leaves = ref 0 in
       let updated = ref [] in
       let all_diags = ref [] in
+      let has_evidence = evidence_path <> None in
       List.iter
         (fun path ->
-          match process_file ~path ~evidence ~apply:(not check) with
+          match process_file ~path ~evidence ~has_evidence ~apply:(not check) with
           | leaves, changed, diags ->
               total_leaves := !total_leaves + leaves;
               if changed then updated := path :: !updated;
