@@ -410,8 +410,18 @@ let collect_facts dir =
     @ Borge_adapters.Ocaml_facts.collect dir
   else spec
 
+let spec_only_kind = function
+  | "section" | "subsection" | "status-value" | "convention" | "inline-edge"
+  | "exports" ->
+      true
+  | _ -> false
+
 let run_facts dir kind quiet =
-  let facts = collect_facts dir in
+  let facts =
+    match kind with
+    | Some k when spec_only_kind k -> spec_facts dir
+    | _ -> collect_facts dir
+  in
   let facts =
     match kind with
     | Some k ->
@@ -779,6 +789,58 @@ let book_cmd =
     [ book_print_cmd; book_export_cmd ]
 
 (* ------------------------------------------------------------------ *)
+(* status render                                                       *)
+(* ------------------------------------------------------------------ *)
+
+let status_target =
+  Arg.(value & pos 0 string "." & info [] ~docv:"PATH"
+         ~doc:"A .borg file or directory to render/check")
+
+let status_check =
+  Arg.(value & flag & info ["check"]
+         ~doc:"Check whether rendered statuses match without modifying files")
+
+let status_evidence =
+  Arg.(value & opt (some file) None & info ["evidence"] ~docv:"FILE"
+         ~doc:"JSON evidence map for pure status derivation")
+
+let run_status_render target check evidence quiet =
+  let paths =
+    if Sys.file_exists target && not (Sys.is_directory target) then [ target ]
+    else Util.find_borg_files target
+  in
+  match Borge_facts.Status_render.run ~paths ~evidence_path:evidence ~check with
+  | Error msg ->
+      Printf.eprintf "borge status render: %s\n" msg;
+      exit 2
+  | Ok res ->
+      if not quiet then begin
+        List.iter
+          (fun (d : Borge_facts.Status_render.diagnostic) ->
+            let tag = match d.kind with `Refused -> "refused" | `Stale -> "stale" in
+            Printf.eprintf "%s: %s#%s: %s\n" tag d.file d.section d.detail)
+          res.diagnostics;
+        if check then
+          Printf.printf "status render --check: %d executable leaf(s), %d diagnostic(s)\n"
+            res.checked_leaves (List.length res.diagnostics)
+        else
+          Printf.printf "status render: %d executable leaf(s), %d file(s) updated, %d diagnostic(s)\n"
+            res.checked_leaves (List.length res.updated_files) (List.length res.diagnostics)
+      end;
+      exit (if res.diagnostics = [] then 0 else 1)
+
+let status_render_cmd =
+  let run target check evidence quiet =
+    run_status_render target check evidence quiet
+  in
+  Cmd.v (Cmd.info "render" ~doc:"derive or check rendered statuses on executable leaves")
+    Term.(const run $ status_target $ status_check $ status_evidence $ quiet)
+
+let status_cmd =
+  Cmd.group (Cmd.info "status" ~doc:"pure status derivation for executable leaves")
+    [ status_render_cmd ]
+
+(* ------------------------------------------------------------------ *)
 
 let main =
   Cmd.group
@@ -786,6 +848,6 @@ let main =
        ~doc:"a fact store over code and specs, with rules as queries")
     [ balance_cmd; parse_cmd; fmt_cmd; print_cmd; nodes_cmd;
       normalize_cmd; inline_cmd; facts_cmd; check_cmd; drift_cmd;
-      lint_cmd; stats_cmd; report_cmd; book_cmd; version_cmd ]
+      lint_cmd; stats_cmd; report_cmd; status_cmd; book_cmd; version_cmd ]
 
 let () = exit (Cmd.eval main)

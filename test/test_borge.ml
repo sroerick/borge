@@ -675,6 +675,266 @@ let test_version_matches_dune_project () =
   Alcotest.(check string) "version" (Str.matched_group 1 text)
     Borge_version.Version.v
 
+let test_sha256_vectors () =
+  Alcotest.(check string) "empty"
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    (Util.Sha256.hex "");
+  Alcotest.(check string) "abc"
+    "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    (Util.Sha256.hex "abc");
+  Alcotest.(check string) "two-block"
+    "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
+    (Util.Sha256.hex
+       "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")
+
+let fact_string_meta key (f : Borge_facts.Facts.fact) =
+  List.find_map
+    (fun item ->
+      match item with
+      | Borge_lang.Ast.List
+          (_, [ Borge_lang.Ast.Atom (_, k); Borge_lang.Ast.String (_, Borge_lang.Ast.Quoted q) ])
+        when k = key -> Some q.q_content
+      | _ -> None)
+    f.payload
+
+let leaf_hashes source =
+  let file = Borge_lang.Parse.parse_file source in
+  let facts = Borge_facts.Spec_facts.of_file ~path:"demo.borg" file in
+  let leaf =
+    List.find
+      (fun (f : Borge_facts.Facts.fact) ->
+        f.kind = "subsection"
+        && fact_string_meta "path-segment" f = Some "alpha")
+      facts
+  in
+  ( Option.value ~default:"" (fact_string_meta "node-sha256" leaf),
+    Option.value ~default:"" (fact_string_meta "verify-sha256" leaf) )
+
+let test_node_and_verify_hashes () =
+  let base =
+    {|(project demo
+ (section alpha
+  (status planned)
+  (subsection leaf
+   (doc "original requirement")
+   (status planned)
+   (execution (scope m1) (kind code))
+   (verify (test "dune runtest"))))
+ (section sibling
+  (doc "sibling one")))|}
+  in
+  let sibling_and_status =
+    {|(project demo
+ (section alpha
+  (status planned)
+  ; a comment must not alter the hash
+  (subsection leaf
+   (doc "original requirement")
+   (status implemented)
+   (execution (scope m2) (kind test))
+   (verify (test "dune runtest"))))
+ (section sibling
+  (doc "sibling edited")))|}
+  in
+  let verify_changed =
+    {|(project demo
+ (section alpha
+  (status planned)
+  (subsection leaf
+   (doc "original requirement")
+   (status planned)
+   (execution (scope m1) (kind code))
+   (verify (test "dune runtest --force")))))|}
+  in
+  let doc_changed =
+    {|(project demo
+ (section alpha
+  (status planned)
+  (subsection leaf
+   (doc "updated requirement")
+   (status planned)
+   (execution (scope m1) (kind code))
+   (verify (test "dune runtest")))))|}
+  in
+  let n0, v0 = leaf_hashes base in
+  let n1, v1 = leaf_hashes sibling_and_status in
+  let n2, v2 = leaf_hashes verify_changed in
+  let n3, v3 = leaf_hashes doc_changed in
+  Alcotest.(check int) "node hash is 64 hex" 64 (String.length n0);
+  Alcotest.(check int) "verify hash is 64 hex" 64 (String.length v0);
+  Alcotest.(check string) "sibling/status/execution/comment edit keeps node-sha256" n0 n1;
+  Alcotest.(check string) "sibling/status/execution/comment edit keeps verify-sha256" v0 v1;
+  Alcotest.(check string) "verify edit keeps node-sha256" n0 n2;
+  Alcotest.(check bool) "verify edit changes verify-sha256" true (v0 <> v2);
+  Alcotest.(check bool) "requirement edit changes node-sha256" true (n0 <> n3);
+  Alcotest.(check string) "requirement edit keeps verify-sha256" v0 v3;
+  let empty_verify =
+    {|(project demo
+ (section alpha
+  (status planned)
+  (subsection leaf
+   (doc "original requirement")
+   (status planned)
+   (verify))))|}
+  in
+  let _ne, ve = leaf_hashes empty_verify in
+  Alcotest.(check string) "empty (verify) produces empty verify-sha256" "" ve
+
+let test_status_render_and_check () =
+  let dir =
+    Filename.concat (Filename.get_temp_dir_name ())
+      (Printf.sprintf "borge-status-render-%d" (Unix.getpid ()))
+  in
+  if not (Sys.file_exists dir) then Unix.mkdir dir 0o755;
+  let spec_path = Filename.concat dir "demo.borg" in
+  let ev_path = Filename.concat dir "ev.json" in
+  let src =
+    {|(project demo
+ (section alpha
+  (status planned)
+  (subsection leaf
+   (status planned)
+   (doc "do the thing")
+   (execution (scope m1) (kind code))
+   (verify (test "dune runtest")))
+  (subsection gone
+   (status deprecated)
+   (doc "retired")
+   (execution (scope m1) (kind code))
+   (verify (test "dune runtest")))))
+|}
+  in
+  Util.write_file spec_path src;
+  let file_ast = Borge_lang.Parse.parse_file src in
+  let facts = Borge_facts.Spec_facts.of_file ~path:spec_path file_ast in
+  let leaf =
+    List.find
+      (fun (f : Borge_facts.Facts.fact) ->
+        f.kind = "subsection"
+        &&
+        match f.payload with
+        | Borge_lang.Ast.Atom (_, "leaf") :: _ -> true
+        | _ -> false)
+      facts
+  in
+  let nsha = Option.value ~default:"" (fact_string_meta "node-sha256" leaf) in
+  let vsha = Option.value ~default:"" (fact_string_meta "verify-sha256" leaf) in
+  let ev_json =
+    Printf.sprintf
+      {|{"nodes":{"alpha/leaf":{"node_sha256":"%s","verify_sha256":"%s","landed":true,"verified":true,"lease_live":false}}}|}
+      nsha vsha
+  in
+  Util.write_file ev_path ev_json;
+  (* --check detects stale stored=planned vs derived=verified *)
+  (match
+     Borge_facts.Status_render.run ~paths:[ spec_path ]
+       ~evidence_path:(Some ev_path) ~check:true
+   with
+  | Error msg -> Alcotest.fail msg
+  | Ok res ->
+      Alcotest.(check int) "2 executable leaves" 2 res.checked_leaves;
+      Alcotest.(check int) "1 stale diagnostic" 1 (List.length res.diagnostics));
+  (* apply updates alpha/leaf to verified while preserving alpha/gone deprecated *)
+  (match
+     Borge_facts.Status_render.run ~paths:[ spec_path ]
+       ~evidence_path:(Some ev_path) ~check:false
+   with
+  | Error msg -> Alcotest.fail msg
+  | Ok res ->
+      Alcotest.(check int) "no diagnostics after render" 0
+        (List.length res.diagnostics);
+      Alcotest.(check int) "1 file updated" 1 (List.length res.updated_files));
+  (* --check is now clean and deprecated stayed deprecated *)
+  (match
+     Borge_facts.Status_render.run ~paths:[ spec_path ]
+       ~evidence_path:(Some ev_path) ~check:true
+   with
+  | Error msg -> Alcotest.fail msg
+  | Ok res ->
+      Alcotest.(check int) "clean after render" 0 (List.length res.diagnostics));
+  (* empty evidence map with --evidence FILE must flag implemented as stale (derived=planned) *)
+  let empty_ev_path = Filename.concat dir "empty_ev.json" in
+  Util.write_file empty_ev_path {|{"nodes":{}}|};
+  Util.write_file spec_path
+    {|(project demo
+ (section alpha
+  (status planned)
+  (subsection leaf
+   ; keep this comment inside leaf
+   (doc "do the thing")
+   (execution (scope m1) (kind code))
+   (verify (test "dune runtest"))
+   (status implemented))))
+|};
+  (match
+     Borge_facts.Status_render.run ~paths:[ spec_path ]
+       ~evidence_path:(Some empty_ev_path) ~check:true
+   with
+  | Error msg -> Alcotest.fail msg
+  | Ok res ->
+      Alcotest.(check int) "missing evidence flags implemented as stale" 1
+        (List.length res.diagnostics));
+  (* rendering preserves nested comment inside the subsection when status is last child *)
+  (match
+     Borge_facts.Status_render.run ~paths:[ spec_path ]
+       ~evidence_path:(Some empty_ev_path) ~check:false
+   with
+  | Error msg -> Alcotest.fail msg
+  | Ok _ ->
+      let rendered = Util.read_file spec_path in
+      let idx_comment =
+        Str.search_forward (Str.regexp_string "; keep this comment inside leaf") rendered 0
+      in
+      let idx_status =
+        Str.search_forward (Str.regexp_string "(status planned)") rendered idx_comment
+      in
+      Alcotest.(check bool) "comment stays before trailing status" true
+        (idx_comment < idx_status));
+  (* partial on executable leaf is refused when checking without evidence *)
+  Util.write_file spec_path
+    {|(project demo
+ (section alpha
+  (status planned)
+  (subsection bad
+   (status partial)
+   (doc "x")
+   (execution (scope m1) (kind code))
+   (verify (test "ok")))))
+|};
+  (match
+     Borge_facts.Status_render.run ~paths:[ spec_path ] ~evidence_path:None
+       ~check:true
+   with
+  | Error msg -> Alcotest.fail msg
+  | Ok res ->
+      Alcotest.(check int) "partial refused" 1 (List.length res.diagnostics));
+  Sys.remove spec_path;
+  Sys.remove ev_path;
+  Sys.remove empty_ev_path;
+  Unix.rmdir dir
+
+let test_walk_files_skips_claude_worktrees () =
+  let root =
+    Filename.concat (Filename.get_temp_dir_name ())
+      (Printf.sprintf "borge-walk-%d" (Unix.getpid ()))
+  in
+  let mkdir_p p = if not (Sys.file_exists p) then Unix.mkdir p 0o755 in
+  mkdir_p root;
+  mkdir_p (Filename.concat root ".claude");
+  mkdir_p (Filename.concat root "sub");
+  let write p s = Util.write_file p s in
+  let kept = Filename.concat (Filename.concat root "sub") "a.borg" in
+  let skipped = Filename.concat (Filename.concat root ".claude") "b.borg" in
+  write kept "(project a)\n";
+  write skipped "(project b)\n";
+  let found = Util.find_borg_files root in
+  Sys.remove kept;
+  Sys.remove skipped;
+  Unix.rmdir (Filename.concat root ".claude");
+  Unix.rmdir (Filename.concat root "sub");
+  Unix.rmdir root;
+  Alcotest.(check (list string)) "skips .claude" [ kept ] found
+
 let () =
   Alcotest.run "borge"
     [ ( "language",
@@ -691,7 +951,12 @@ let () =
           Alcotest.test_case "deterministic" `Quick test_facts_deterministic;
           Alcotest.test_case "facts parse back" `Quick test_facts_parse_back;
           Alcotest.test_case "store queries" `Quick test_facts_store;
-          Alcotest.test_case "nested execution facts" `Quick test_execution_facts ] );
+          Alcotest.test_case "nested execution facts" `Quick test_execution_facts;
+          Alcotest.test_case "sha256 vectors" `Quick test_sha256_vectors;
+          Alcotest.test_case "node and verify hashes" `Quick test_node_and_verify_hashes;
+          Alcotest.test_case "status render and check" `Quick test_status_render_and_check;
+          Alcotest.test_case "walk_files skips .claude" `Quick
+            test_walk_files_skips_claude_worktrees ] );
       ( "ocaml",
         [ Alcotest.test_case "parsetree facts" `Quick test_ocaml_facts;
           Alcotest.test_case "interface facts" `Quick test_ocaml_interface_facts ] );

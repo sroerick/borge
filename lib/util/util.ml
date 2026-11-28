@@ -14,7 +14,18 @@ let write_file path contents =
     ~finally:(fun () -> close_out_noerr oc)
     (fun () -> output_string oc contents)
 
-let skip_dirs = [ "_build"; ".git"; "_opam"; ".hg"; "node_modules" ]
+let skip_dirs =
+  [
+    "_build";
+    ".git";
+    ".claude";
+    ".cache";
+    "_opam";
+    ".hg";
+    "node_modules";
+    "vendor";
+    "backups";
+  ]
 
 (** All regular files under [dir], sorted, skipping build/vcs noise. *)
 let walk_files dir =
@@ -51,3 +62,5 @@ let relative_to root path =
   if String.length path > n && String.sub path 0 n = root then
     String.sub path n (String.length path - n)
   else path
+
+module Sha256 = Sha256

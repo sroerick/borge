@@ -1,4 +1,4 @@
 (test
  (name test_borge)
  (deps (source_tree corpus) ../dune-project)
- (libraries borge_lang borge_format borge_project borge_facts borge_adapters borge_rules borge_json_out borge_version alcotest yojson str))
+ (libraries util borge_lang borge_format borge_project borge_facts borge_adapters borge_rules borge_json_out borge_version alcotest yojson str unix))

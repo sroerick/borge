@@ -109,6 +109,42 @@ let resolve parent child =
   in
   (if absolute then "/" else "") ^ normalized
 
+let canonical_sexp sexp =
+  let buf = Buffer.create 256 in
+  Print.print_sexp 0 buf (ref []) sexp;
+  Buffer.contents buf
+
+let node_hashes node =
+  match node with
+  | Ast.List (pos, forms) ->
+      let stripped =
+        List.filter
+          (fun form ->
+            match keyword_of form with
+            | Some ("status" | "execution" | "verify") -> false
+            | _ -> true)
+          forms
+      in
+      let node_hash =
+        Util.Sha256.hex (canonical_sexp (Ast.List (pos, stripped)))
+      in
+      let verifies =
+        List.filter
+          (fun form ->
+            match form with
+            | Ast.List (_, Ast.Atom (_, "verify") :: _ :: _) -> true
+            | _ -> false)
+          (declarations "verify" node)
+      in
+      let verify_hash =
+        if verifies = [] then ""
+        else
+          verifies |> List.map canonical_sexp |> String.concat "\n"
+          |> Util.Sha256.hex
+      in
+      (node_hash, verify_hash)
+  | _ -> ("", "")
+
 let section_fact ~kind ~path ~node_path node =
   match node with
   | Ast.List (pos, _) ->
@@ -148,10 +184,17 @@ let section_fact ~kind ~path ~node_path node =
             [ a pos "verification-declared";
               a pos (if has_verify node then "true" else "false") ] ]
       in
+      let node_hash, verify_hash = node_hashes node in
+      let hashes =
+        [
+          l pos [ a pos "node-sha256"; s_ pos node_hash ];
+          l pos [ a pos "verify-sha256"; s_ pos verify_hash ];
+        ]
+      in
       [ make ~kind ~path ~pos
           ~payload:
             (name @ status @ doc @ segments @ declaration @ execution
-           @ verification) ]
+           @ verification @ hashes) ]
   | _ -> []
 
 let of_file ~path (file : Ast.file) =
