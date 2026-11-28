@@ -675,6 +675,122 @@ let test_version_matches_dune_project () =
   Alcotest.(check string) "version" (Str.matched_group 1 text)
     Borge_version.Version.v
 
+let test_sha256_vectors () =
+  Alcotest.(check string) "empty"
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    (Util.Sha256.hex "");
+  Alcotest.(check string) "abc"
+    "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    (Util.Sha256.hex "abc");
+  Alcotest.(check string) "two-block"
+    "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
+    (Util.Sha256.hex
+       "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")
+
+let fact_string_meta key (f : Borge_facts.Facts.fact) =
+  List.find_map
+    (fun item ->
+      match item with
+      | Borge_lang.Ast.List
+          (_, [ Borge_lang.Ast.Atom (_, k); Borge_lang.Ast.String (_, Borge_lang.Ast.Quoted q) ])
+        when k = key -> Some q.q_content
+      | _ -> None)
+    f.payload
+
+let leaf_hashes source =
+  let file = Borge_lang.Parse.parse_file source in
+  let facts = Borge_facts.Spec_facts.of_file ~path:"demo.borg" file in
+  let leaf =
+    List.find
+      (fun (f : Borge_facts.Facts.fact) ->
+        f.kind = "subsection"
+        && fact_string_meta "path-segment" f = Some "alpha")
+      facts
+  in
+  ( Option.value ~default:"" (fact_string_meta "node-sha256" leaf),
+    Option.value ~default:"" (fact_string_meta "verify-sha256" leaf) )
+
+let test_node_and_verify_hashes () =
+  let base =
+    {|(project demo
+ (section alpha
+  (status planned)
+  (subsection leaf
+   (doc "original requirement")
+   (status planned)
+   (execution (scope m1) (kind code))
+   (verify (test "dune runtest"))))
+ (section sibling
+  (doc "sibling one")))|}
+  in
+  let sibling_and_status =
+    {|(project demo
+ (section alpha
+  (status planned)
+  ; a comment must not alter the hash
+  (subsection leaf
+   (doc "original requirement")
+   (status implemented)
+   (execution (scope m2) (kind test))
+   (verify (test "dune runtest"))))
+ (section sibling
+  (doc "sibling edited")))|}
+  in
+  let verify_changed =
+    {|(project demo
+ (section alpha
+  (status planned)
+  (subsection leaf
+   (doc "original requirement")
+   (status planned)
+   (execution (scope m1) (kind code))
+   (verify (test "dune runtest --force")))))|}
+  in
+  let doc_changed =
+    {|(project demo
+ (section alpha
+  (status planned)
+  (subsection leaf
+   (doc "updated requirement")
+   (status planned)
+   (execution (scope m1) (kind code))
+   (verify (test "dune runtest")))))|}
+  in
+  let n0, v0 = leaf_hashes base in
+  let n1, v1 = leaf_hashes sibling_and_status in
+  let n2, v2 = leaf_hashes verify_changed in
+  let n3, v3 = leaf_hashes doc_changed in
+  Alcotest.(check int) "node hash is 64 hex" 64 (String.length n0);
+  Alcotest.(check int) "verify hash is 64 hex" 64 (String.length v0);
+  Alcotest.(check string) "sibling/status/execution/comment edit keeps node-sha256" n0 n1;
+  Alcotest.(check string) "sibling/status/execution/comment edit keeps verify-sha256" v0 v1;
+  Alcotest.(check string) "verify edit keeps node-sha256" n0 n2;
+  Alcotest.(check bool) "verify edit changes verify-sha256" true (v0 <> v2);
+  Alcotest.(check bool) "requirement edit changes node-sha256" true (n0 <> n3);
+  Alcotest.(check string) "requirement edit keeps verify-sha256" v0 v3
+
+let test_walk_files_skips_claude_worktrees () =
+  let root =
+    Filename.concat (Filename.get_temp_dir_name ())
+      (Printf.sprintf "borge-walk-%d" (Unix.getpid ()))
+  in
+  let mkdir_p p = if not (Sys.file_exists p) then Unix.mkdir p 0o755 in
+  mkdir_p root;
+  mkdir_p (Filename.concat root ".claude");
+  mkdir_p (Filename.concat root "sub");
+  let write p s = Util.write_file p s in
+  let kept = Filename.concat (Filename.concat root "sub") "a.borg" in
+  let skipped = Filename.concat (Filename.concat root ".claude") "b.borg" in
+  write kept "(project a)\n";
+  write skipped "(project b)\n";
+  let found = Util.find_borg_files root in
+  Sys.remove kept;
+  Sys.remove skipped;
+  Unix.rmdir (Filename.concat root ".claude");
+  Unix.rmdir (Filename.concat root "sub");
+  Unix.rmdir root;
+  Alcotest.(check (list string)) "skips .claude" [ kept ] found
+
 let () =
   Alcotest.run "borge"
     [ ( "language",
@@ -691,7 +807,11 @@ let () =
           Alcotest.test_case "deterministic" `Quick test_facts_deterministic;
           Alcotest.test_case "facts parse back" `Quick test_facts_parse_back;
           Alcotest.test_case "store queries" `Quick test_facts_store;
-          Alcotest.test_case "nested execution facts" `Quick test_execution_facts ] );
+          Alcotest.test_case "nested execution facts" `Quick test_execution_facts;
+          Alcotest.test_case "sha256 vectors" `Quick test_sha256_vectors;
+          Alcotest.test_case "node and verify hashes" `Quick test_node_and_verify_hashes;
+          Alcotest.test_case "walk_files skips .claude" `Quick
+            test_walk_files_skips_claude_worktrees ] );
       ( "ocaml",
         [ Alcotest.test_case "parsetree facts" `Quick test_ocaml_facts;
           Alcotest.test_case "interface facts" `Quick test_ocaml_interface_facts ] );

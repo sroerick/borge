@@ -410,8 +410,18 @@ let collect_facts dir =
     @ Borge_adapters.Ocaml_facts.collect dir
   else spec
 
+let spec_only_kind = function
+  | "section" | "subsection" | "status-value" | "convention" | "inline-edge"
+  | "exports" | "comment" ->
+      true
+  | _ -> false
+
 let run_facts dir kind quiet =
-  let facts = collect_facts dir in
+  let facts =
+    match kind with
+    | Some k when spec_only_kind k -> spec_facts dir
+    | _ -> collect_facts dir
+  in
   let facts =
     match kind with
     | Some k ->
