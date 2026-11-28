@@ -128,7 +128,14 @@ let node_hashes node =
       let node_hash =
         Util.Sha256.hex (canonical_sexp (Ast.List (pos, stripped)))
       in
-      let verifies = declarations "verify" node in
+      let verifies =
+        List.filter
+          (fun form ->
+            match form with
+            | Ast.List (_, Ast.Atom (_, "verify") :: _ :: _) -> true
+            | _ -> false)
+          (declarations "verify" node)
+      in
       let verify_hash =
         if verifies = [] then ""
         else

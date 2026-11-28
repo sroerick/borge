@@ -1,4 +1,4 @@
 (library
  (name borge_facts)
- (modules facts spec_facts)
- (libraries borge_lang util))
+ (modules facts spec_facts status_render)
+ (libraries borge_lang util yojson))

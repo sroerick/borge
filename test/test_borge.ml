@@ -767,7 +767,112 @@ let test_node_and_verify_hashes () =
   Alcotest.(check string) "verify edit keeps node-sha256" n0 n2;
   Alcotest.(check bool) "verify edit changes verify-sha256" true (v0 <> v2);
   Alcotest.(check bool) "requirement edit changes node-sha256" true (n0 <> n3);
-  Alcotest.(check string) "requirement edit keeps verify-sha256" v0 v3
+  Alcotest.(check string) "requirement edit keeps verify-sha256" v0 v3;
+  let empty_verify =
+    {|(project demo
+ (section alpha
+  (status planned)
+  (subsection leaf
+   (doc "original requirement")
+   (status planned)
+   (verify))))|}
+  in
+  let _ne, ve = leaf_hashes empty_verify in
+  Alcotest.(check string) "empty (verify) produces empty verify-sha256" "" ve
+
+let test_status_render_and_check () =
+  let dir =
+    Filename.concat (Filename.get_temp_dir_name ())
+      (Printf.sprintf "borge-status-render-%d" (Unix.getpid ()))
+  in
+  if not (Sys.file_exists dir) then Unix.mkdir dir 0o755;
+  let spec_path = Filename.concat dir "demo.borg" in
+  let ev_path = Filename.concat dir "ev.json" in
+  let src =
+    {|(project demo
+ (section alpha
+  (status planned)
+  (subsection leaf
+   (status planned)
+   (doc "do the thing")
+   (execution (scope m1) (kind code))
+   (verify (test "dune runtest")))
+  (subsection gone
+   (status deprecated)
+   (doc "retired")
+   (execution (scope m1) (kind code))
+   (verify (test "dune runtest")))))
+|}
+  in
+  Util.write_file spec_path src;
+  let file_ast = Borge_lang.Parse.parse_file src in
+  let facts = Borge_facts.Spec_facts.of_file ~path:spec_path file_ast in
+  let leaf =
+    List.find
+      (fun (f : Borge_facts.Facts.fact) ->
+        f.kind = "subsection"
+        &&
+        match f.payload with
+        | Borge_lang.Ast.Atom (_, "leaf") :: _ -> true
+        | _ -> false)
+      facts
+  in
+  let nsha = Option.value ~default:"" (fact_string_meta "node-sha256" leaf) in
+  let vsha = Option.value ~default:"" (fact_string_meta "verify-sha256" leaf) in
+  let ev_json =
+    Printf.sprintf
+      {|{"nodes":{"alpha/leaf":{"node_sha256":"%s","verify_sha256":"%s","landed":true,"verified":true,"lease_live":false}}}|}
+      nsha vsha
+  in
+  Util.write_file ev_path ev_json;
+  (* --check detects stale stored=planned vs derived=verified *)
+  (match
+     Borge_facts.Status_render.run ~paths:[ spec_path ]
+       ~evidence_path:(Some ev_path) ~check:true
+   with
+  | Error msg -> Alcotest.fail msg
+  | Ok res ->
+      Alcotest.(check int) "2 executable leaves" 2 res.checked_leaves;
+      Alcotest.(check int) "1 stale diagnostic" 1 (List.length res.diagnostics));
+  (* apply updates alpha/leaf to verified while preserving alpha/gone deprecated *)
+  (match
+     Borge_facts.Status_render.run ~paths:[ spec_path ]
+       ~evidence_path:(Some ev_path) ~check:false
+   with
+  | Error msg -> Alcotest.fail msg
+  | Ok res ->
+      Alcotest.(check int) "no diagnostics after render" 0
+        (List.length res.diagnostics);
+      Alcotest.(check int) "1 file updated" 1 (List.length res.updated_files));
+  (* --check is now clean and deprecated stayed deprecated *)
+  (match
+     Borge_facts.Status_render.run ~paths:[ spec_path ]
+       ~evidence_path:(Some ev_path) ~check:true
+   with
+  | Error msg -> Alcotest.fail msg
+  | Ok res ->
+      Alcotest.(check int) "clean after render" 0 (List.length res.diagnostics));
+  (* partial on executable leaf is refused when checking without evidence *)
+  Util.write_file spec_path
+    {|(project demo
+ (section alpha
+  (status planned)
+  (subsection bad
+   (status partial)
+   (doc "x")
+   (execution (scope m1) (kind code))
+   (verify (test "ok")))))
+|};
+  (match
+     Borge_facts.Status_render.run ~paths:[ spec_path ] ~evidence_path:None
+       ~check:true
+   with
+  | Error msg -> Alcotest.fail msg
+  | Ok res ->
+      Alcotest.(check int) "partial refused" 1 (List.length res.diagnostics));
+  Sys.remove spec_path;
+  Sys.remove ev_path;
+  Unix.rmdir dir
 
 let test_walk_files_skips_claude_worktrees () =
   let root =
@@ -810,6 +915,7 @@ let () =
           Alcotest.test_case "nested execution facts" `Quick test_execution_facts;
           Alcotest.test_case "sha256 vectors" `Quick test_sha256_vectors;
           Alcotest.test_case "node and verify hashes" `Quick test_node_and_verify_hashes;
+          Alcotest.test_case "status render and check" `Quick test_status_render_and_check;
           Alcotest.test_case "walk_files skips .claude" `Quick
             test_walk_files_skips_claude_worktrees ] );
       ( "ocaml",
