@@ -98,7 +98,7 @@ let run_parse file quiet json =
             match Hashtbl.find_opt counts s with
             | Some n when n > 0 -> Some (s, n)
             | _ -> None)
-            [ "planned"; "in-progress"; "partial"; "implemented"; "verified"; "drifted"; "deprecated"; "blank" ]
+              [ "planned"; "in-progress"; "partial"; "implemented"; "verified"; "needs-review"; "drifted"; "deprecated"; "blank" ]
       in
       if json then
         print_endline
@@ -576,7 +576,7 @@ let run_stats dir quiet json =
                sections)
         in
         if n > 0 then Some (s, n) else None)
-        [ "planned"; "in-progress"; "partial"; "implemented"; "verified"; "drifted"; "deprecated"; "blank" ]
+          [ "planned"; "in-progress"; "partial"; "implemented"; "verified"; "needs-review"; "drifted"; "deprecated"; "blank" ]
   in
   if json then begin
     print_endline
@@ -604,7 +604,7 @@ let run_stats dir quiet json =
                sections)
         in
         if n > 0 then Printf.printf "  %-16s %4d\n" s n)
-        [ "planned"; "in-progress"; "partial"; "implemented"; "verified"; "drifted"; "deprecated"; "blank" ]
+          [ "planned"; "in-progress"; "partial"; "implemented"; "verified"; "needs-review"; "drifted"; "deprecated"; "blank" ]
   end;
   exit 0
 

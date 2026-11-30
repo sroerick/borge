@@ -23,9 +23,9 @@
   (doc (|
       Rules over spec facts alone (the lint half):
       - structural-balance: handled pre-store by balance/parse
-      - orphan-section: section with no status, or status outside the
-        known vocabulary (planned, in-progress, partial, implemented,
-        verified, deprecated). A top-level section with no status of its
+        - orphan-section: section with no status, or status outside the
+          known vocabulary (planned, in-progress, partial, implemented,
+          verified, needs-review, deprecated). A top-level section with no status of its
         own inherits the project status (the first status before any
         section), the rule pp-borge's work index already reads.
       - inline-tree-integrity: every .borg either inlined from a parent

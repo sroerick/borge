@@ -5,7 +5,8 @@ open Borge_facts
 open Rules
 
 let known_status =
-  [ "planned"; "in-progress"; "partial"; "implemented"; "verified"; "deprecated" ]
+  [ "planned"; "in-progress"; "partial"; "implemented"; "verified";
+    "needs-review"; "deprecated" ]
 
 let payload_status (f : Facts.fact) =
   List.find_map
