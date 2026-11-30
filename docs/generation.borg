@@ -4,6 +4,7 @@
     Core never writes source code. Deterministic generation is not
     ruled out; it is admitted only as a downstream projection, under
     three gates.
+     This chapter is admission policy, not a build item: no generator is admitted today, so no work is pending here.
   |))
  (section admission-rules
   (status planned)
