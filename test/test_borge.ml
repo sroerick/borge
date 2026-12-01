@@ -935,6 +935,36 @@ let test_walk_files_skips_claude_worktrees () =
   Unix.rmdir root;
   Alcotest.(check (list string)) "skips .claude" [ kept ] found
 
+(* docs/cli.borg, absent-commands: the orchestration half is deleted, not
+   hidden, and the CLI redirects every one of those names to the decision
+   record instead of answering "unknown command". *)
+let test_absent_commands () =
+  let contract =
+    [ "plan"; "make"; "execute"; "generate"; "review"; "commit"; "abort";
+      "merge"; "merge-queue"; "inbox"; "issue"; "log"; "diff"; "undo" ]
+  in
+  Alcotest.(check (list string)) "contract list" contract Util.Absent.names;
+  List.iter
+    (fun name ->
+      Alcotest.(check (option string))
+        (Printf.sprintf "%s is absent by contract" name)
+        (Some name)
+        (Util.Absent.of_argv [| "borge"; name |]))
+    contract;
+  (* flags before the command word are cmdliner's; present commands pass
+     through so cmdliner answers them. *)
+  Alcotest.(check (option string)) "leading flag" None
+    (Util.Absent.of_argv [| "borge"; "--version" |]);
+  Alcotest.(check (option string)) "no command" None
+    (Util.Absent.of_argv [| "borge" |]);
+  Alcotest.(check (option string)) "ported command is not absent" None
+    (Util.Absent.of_argv [| "borge"; "fmt"; "plan.borg" |]);
+  Alcotest.(check (option string)) "absent name as an argument" None
+    (Util.Absent.of_argv [| "borge"; "fmt"; "commit" |]);
+  Alcotest.(check string) "decision record named"
+    "../borge/docs/orchestration-deprecation.borg"
+    Util.Absent.deprecation_doc
+
 let () =
   Alcotest.run "borge"
     [ ( "language",
@@ -988,5 +1018,6 @@ let () =
         ( "cli",
           [ Alcotest.test_case "count sections" `Quick test_count_sections;
             Alcotest.test_case "json stable" `Quick test_json_stable;
+            Alcotest.test_case "absent commands" `Quick test_absent_commands;
             Alcotest.test_case "version matches dune-project" `Quick
               test_version_matches_dune_project ] ) ]

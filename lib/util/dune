@@ -1,3 +1,3 @@
 (library
  (name util)
- (modules util sha256))
+ (modules util sha256 absent))

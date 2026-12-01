@@ -105,6 +105,15 @@
    (test "Spec section borge/docs/lib.borg#util is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
   (doc (|File and path helpers shared by the libraries and the CLI.|))
  )
+ (section absent
+  (status implemented)
+  (execution
+   (scope m1)
+   (kind code))
+  (verify
+   (test "Spec section borge/docs/lib.borg#absent is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
+  (doc (|The absent-command contract list (docs/cli.borg, absent-commands), kept in a library module so the CLI redirect and the test that holds the CLI to the list share one source.|))
+ )
  (section facts
   (status implemented)
   (execution

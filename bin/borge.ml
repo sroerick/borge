@@ -850,4 +850,21 @@ let main =
       normalize_cmd; inline_cmd; facts_cmd; check_cmd; drift_cmd;
       lint_cmd; stats_cmd; report_cmd; status_cmd; book_cmd; version_cmd ]
 
-let () = exit (Cmd.eval main)
+(* ------------------------------------------------------------------ *)
+(* absent commands (docs/cli.borg, absent-commands)                    *)
+(* ------------------------------------------------------------------ *)
+
+(** The orchestration half of 1.0 is deleted, not hidden: these names
+    are absent by contract (docs/architecture.borg, deletion-contract).
+    Asking for one is a usage error that names the decision record
+    instead of answering "unknown command". The contract list itself
+    lives in [Util.Absent] so the tests can hold the CLI to it. *)
+let () =
+  match Util.Absent.of_argv Sys.argv with
+  | Some name ->
+      Printf.eprintf
+        "borge: %s is absent by contract (docs/cli.borg, absent-commands);\n\
+         see %s, decided 2026-10-26.\n"
+        name Util.Absent.deprecation_doc;
+      exit 2
+  | None -> exit (Cmd.eval main)

@@ -61,7 +61,7 @@
     |))
  )
  (section absent-commands
-  (status planned)
+  (status implemented)
   (execution
    (scope m1)
    (kind code))

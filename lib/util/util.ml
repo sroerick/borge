@@ -64,3 +64,4 @@ let relative_to root path =
   else path
 
 module Sha256 = Sha256
+module Absent = Absent
