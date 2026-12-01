@@ -79,7 +79,7 @@
 
  (section readme
   (doc "Comprehensive public borge/README.md covering the fact store, .borg grammar, CLI commands, rules, and build/check workflow.")
-  (status planned)
+  (status implemented)
   (execution
    (scope m1)
    (kind code))

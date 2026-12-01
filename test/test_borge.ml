@@ -995,6 +995,32 @@ let test_rule_project_has_readme () =
   Sys.remove borg_path;
   Unix.rmdir dir
 
+(* The pinned requirement spec.borge.docs.cli#readme asks for a public
+   README that documents the command surface, the built-in rules, and the
+   gate. This pins the prose that requirement names, so a future edit that
+   drops a command from the README fails here rather than in review. *)
+let substring needle haystack =
+  let n = String.length needle and h = String.length haystack in
+  let rec go i = i + n <= h && (String.sub haystack i n = needle || go (i + 1)) in
+  go 0
+
+let test_readme_documents_surface () =
+  let path = Filename.concat (project_root ()) "README.md" in
+  let text = read path in
+  Alcotest.(check bool) "expanded beyond the stub"
+    true (String.length text > 4000);
+  List.iter
+    (fun needle ->
+      Alcotest.(check bool)
+        (Printf.sprintf "README.md documents %s" needle)
+        true
+        (substring needle text))
+    [ "parse"; "balance"; "facts"; "check"; "lint"; "drift"; "book";
+      "stats"; "report"; "status"; "project-has-readme";
+      "orphan-section"; "execution-contract"; "inline-tree-integrity";
+      "comment-integrity"; "module-has-spec"; "surface-drift";
+      "orphan-source"; "export-has-doc"; "scripts/check.sh"; ".borg" ]
+
 let () =
   Alcotest.run "borge"
     [ ( "language",
@@ -1051,4 +1077,6 @@ let () =
             Alcotest.test_case "json stable" `Quick test_json_stable;
             Alcotest.test_case "absent commands" `Quick test_absent_commands;
             Alcotest.test_case "version matches dune-project" `Quick
-              test_version_matches_dune_project ] ) ]
+              test_version_matches_dune_project;
+            Alcotest.test_case "readme documents surface" `Quick
+              test_readme_documents_surface ] ) ]
