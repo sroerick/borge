@@ -283,6 +283,34 @@ let comment_integrity ctx =
                             "human comment removed since HEAD: %s" excerpt))
                      deleted))
 
+(** --- project-has-readme ------------------------------------------ *)
+
+let readme_candidates = [ "README.md"; "README"; "README.org"; "README.txt" ]
+
+let project_has_readme ctx =
+  if ctx.borg_files = [] then []
+  else
+    let existing =
+      List.find_opt
+        (fun name ->
+          let full = Filename.concat ctx.root name in
+          Sys.file_exists full && not (Sys.is_directory full))
+        readme_candidates
+    in
+    match existing with
+    | None ->
+        [ issue ~rule:"project-has-readme" ~severity:Warning ~path:ctx.root
+            "project directory has no README.md" ]
+    | Some name ->
+        let full = Filename.concat ctx.root name in
+        let content =
+          try String.trim (Util.read_file full) with _ -> ""
+        in
+        if content = "" then
+          [ issue ~rule:"project-has-readme" ~severity:Warning ~path:full
+              (Printf.sprintf "%s is empty" name) ]
+        else []
+
 let spec_rules : Rules.rule list =
   [
     {
@@ -308,5 +336,11 @@ let spec_rules : Rules.rule list =
       severity = Error;
       depth = P0;
       run = comment_integrity;
+    };
+    {
+      id = "project-has-readme";
+      severity = Warning;
+      depth = P0;
+      run = project_has_readme;
     };
   ]

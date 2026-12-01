@@ -76,4 +76,24 @@
       2026-10-26.
     |))
  )
+
+ (section readme
+  (doc "Comprehensive public borge/README.md covering the fact store, .borg grammar, CLI commands, rules, and build/check workflow.")
+  (status planned)
+  (execution
+   (scope m1)
+   (kind code))
+  (verify
+   (test "borge/README.md is expanded beyond the stub into a complete public README documenting .borg syntax, CLI subcommands (parse, facts, check, lint, drift, book, stats, report, status), built-in rules including project-has-readme, and sh borge/scripts/check.sh passes."))
+  (details
+   (doc (|
+        Expand borge/README.md from its current 1KB stub into a thorough public
+        README matching the depth of tuna/README.md and erde/README.md.
+        Cover:
+        - What Borge is (S-expression spec books + fact store + rule queries over specs and code).
+        - Quickstart and building (`dune build --root borge`, `sh borge/scripts/check.sh`).
+        - CLI command reference (`parse`, `balance`, `facts`, `check`, `lint`, `drift`, `book`, `stats`, `report`, `status`).
+        - Built-in rules (`orphan-section`, `execution-contract`, `inline-tree-integrity`, `comment-integrity`, `project-has-readme`, OCaml drift rules).
+        - Contractual absent commands (reference docs/cli.borg).
+       |))))
 )

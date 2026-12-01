@@ -965,6 +965,36 @@ let test_absent_commands () =
     "../borge/docs/orchestration-deprecation.borg"
     Util.Absent.deprecation_doc
 
+let test_rule_project_has_readme () =
+  let dir = Filename.temp_file "borge_readme_" "" in
+  Sys.remove dir;
+  Unix.mkdir dir 0o755;
+  let borg_path = Filename.concat dir "demo.borg" in
+  let oc = open_out borg_path in
+  output_string oc "(project demo (status planned) (no-inline))\n";
+  close_out oc;
+  let mk_ctx () =
+    { Borge_rules.Rules.facts = []; borg_files = [ borg_path ];
+      ocaml_files = []; root = dir }
+  in
+  let rules =
+    Borge_rules.Rules.select ~only:"project-has-readme"
+      Borge_rules.Spec_rules.spec_rules
+  in
+  let missing_issues = Borge_rules.Rules.run rules (mk_ctx ()) in
+  Alcotest.(check int) "warns when README.md missing" 1 (List.length missing_issues);
+  Alcotest.(check string) "severity warning" "warning"
+    (Borge_rules.Rules.string_of_severity (List.hd missing_issues).severity);
+  let readme_path = Filename.concat dir "README.md" in
+  let rc = open_out readme_path in
+  output_string rc "# Demo\n\nExplains the project.\n";
+  close_out rc;
+  let present_issues = Borge_rules.Rules.run rules (mk_ctx ()) in
+  Alcotest.(check int) "clean when README.md present" 0 (List.length present_issues);
+  Sys.remove readme_path;
+  Sys.remove borg_path;
+  Unix.rmdir dir
+
 let () =
   Alcotest.run "borge"
     [ ( "language",
@@ -1014,7 +1044,8 @@ let () =
             test_execution_contract_rejects_duplicate_declarations;
           Alcotest.test_case "execution-contract rejects duplicate dependencies" `Quick
             test_execution_contract_rejects_duplicate_dependencies;
-          Alcotest.test_case "comment-integrity" `Quick test_rule_comment_integrity ] );
+          Alcotest.test_case "comment-integrity" `Quick test_rule_comment_integrity;
+          Alcotest.test_case "project-has-readme" `Quick test_rule_project_has_readme ] );
         ( "cli",
           [ Alcotest.test_case "count sections" `Quick test_count_sections;
             Alcotest.test_case "json stable" `Quick test_json_stable;
