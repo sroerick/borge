@@ -7,6 +7,11 @@
   |))
  (section contract
   (status implemented)
+  (execution
+   (scope m1)
+   (kind code))
+  (verify
+   (test "Spec section borge/docs/adapters.borg#contract is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
   (doc (|
       An adapter is:
       - a predicate: does this project/file belong to me
@@ -22,6 +27,11 @@
  )
  (section ocaml-adapter
   (status implemented)
+  (execution
+   (scope m1)
+   (kind code))
+  (verify
+   (test "Spec section borge/docs/adapters.borg#ocaml-adapter is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
   (doc (|
       Ships by default. Borge is OCaml, so compiler-libs is in
       process and free:
@@ -38,6 +48,11 @@
  )
  (section dune-adapter
   (status implemented)
+  (execution
+   (scope m1)
+   (kind code))
+  (verify
+   (test "Spec section borge/docs/adapters.borg#dune-adapter is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
   (doc (|
       Dune files are sexps, so this adapter is borge's own parser
       applied to dune files. Port 1.0's lib/check/dune_parse.ml shape
@@ -49,6 +64,11 @@
  )
  (section typedtree-layer
   (status planned)
+  (execution
+   (scope m1)
+   (kind code))
+  (verify
+   (test "Spec section borge/docs/adapters.borg#typedtree-layer is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
   (doc (|
       Optional, p1 depth. Reads .cmt/.cmti via compiler-libs
       Cmt_format for inferred types and real signatures. Only runs
@@ -59,6 +79,11 @@
  )
  (section other-languages
   (status planned)
+  (execution
+   (scope m1)
+   (kind code))
+  (verify
+   (test "Spec section borge/docs/adapters.borg#other-languages is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
   (doc (|
       Go and Rust adapters come later via the same contract, wrapping
       their own toolchains' outputs (go/packages or go/types via a

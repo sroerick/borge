@@ -8,6 +8,11 @@
   |))
  (section grammar
   (status implemented)
+  (execution
+   (scope m1)
+   (kind code))
+  (verify
+   (test "Spec section borge/docs/sexp.borg#grammar is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
   (doc (|
       S-expressions over three node kinds, each with a source position:
       - atom: bare token, avoids whitespace, parens, and string delims
@@ -25,6 +30,11 @@
  )
  (section ast
   (status implemented)
+  (execution
+   (scope m1)
+   (kind code))
+  (verify
+   (test "Spec section borge/docs/sexp.borg#ast is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
   (doc (|
       Port the 1.0 AST shape: simple sum type, no GADTs,
       pos = {line; col; offset} on every node, sexp_with_comments
@@ -57,6 +67,11 @@
  )
  (section lexer-parser
   (status implemented)
+  (execution
+   (scope m1)
+   (kind code))
+  (verify
+   (test "Spec section borge/docs/sexp.borg#lexer-parser is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
   (doc (|
       sedlex lexer + menhir parser, same token set as 1.0
       (SYMBOL, QUOTED, VERB open/close, LPAREN, RPAREN, comment tokens).
@@ -65,6 +80,11 @@
  )
  (section printer
   (status implemented)
+  (execution
+   (scope m1)
+   (kind code))
+  (verify
+   (test "Spec section borge/docs/sexp.borg#printer is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
   (doc (|
       Canonical printer used by fmt: deterministic indentation
       (2 space steps at top-level, 1 per nesting as 1.0 prints),
@@ -81,6 +101,11 @@
  )
  (section acceptance
   (status implemented)
+  (execution
+   (scope m1)
+   (kind code))
+  (verify
+   (test "Spec section borge/docs/sexp.borg#acceptance is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
   (doc (|
       Cross-implementation tests: for every .borg file in this repo
       and in ../borge, run the 1.0 binary's parse and the 2.0 binary's

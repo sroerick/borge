@@ -5,6 +5,11 @@
   |))
  (section pipeline
   (status implemented)
+  (execution
+   (scope m1)
+   (kind code))
+  (verify
+   (test "Spec section borge/docs/architecture.borg#pipeline is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
   (doc (|
       The whole tool is one left-to-right pipeline:
 
@@ -26,6 +31,11 @@
  )
  (section store
   (status implemented)
+  (execution
+   (scope m1)
+   (kind code))
+  (verify
+   (test "Spec section borge/docs/architecture.borg#store is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
   (doc (|
       The fact store is in-memory, built fresh per invocation, never
       persisted to a database or cache file. Caching may come later
@@ -42,6 +52,11 @@
  )
  (section boundary-tests
   (status planned)
+  (execution
+   (scope m1)
+   (kind test))
+  (verify
+   (test "Spec section borge/docs/architecture.borg#boundary-tests is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
   (doc (|
       Retention tests for anything claiming to be borge 2 code.
       Extended from the 1.0 retirement tests:
@@ -59,6 +74,11 @@
  )
  (section deletion-contract
   (status planned)
+  (execution
+   (scope m1)
+   (kind code))
+  (verify
+   (test "Spec section borge/docs/architecture.borg#deletion-contract is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
   (doc (|
       What does not exist in this repository: planning/phase state,
       locks, merge queues, inboxes, issue trackers, git frontends,

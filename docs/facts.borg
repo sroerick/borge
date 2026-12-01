@@ -6,6 +6,11 @@
   |))
  (section fact-shape
   (status implemented)
+  (execution
+   (scope m1)
+   (kind code))
+  (verify
+   (test "Spec section borge/docs/facts.borg#fact-shape is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
   (doc (|
       Every fact is one sexp in this shape:
 
@@ -22,6 +27,11 @@
  )
  (section spec-facts
   (status implemented)
+  (execution
+   (scope m1)
+   (kind code))
+  (verify
+   (test "Spec section borge/docs/facts.borg#spec-facts is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
   (doc (|
       Emitted by parsing .borg files. Vocabulary:
       (section PATH pos NAME (status S) (doc-exists BOOL)
@@ -55,6 +65,11 @@
  )
  (section ocaml-facts
   (status implemented)
+  (execution
+   (scope m1)
+   (kind code))
+  (verify
+   (test "Spec section borge/docs/facts.borg#ocaml-facts is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
   (doc (|
       Emitted by the OCaml adapter from compiler-libs parsetrees.
       Vocabulary (p0, all parsetree-level):
@@ -73,6 +88,11 @@
  )
  (section dune-facts
   (status implemented)
+  (execution
+   (scope m1)
+   (kind code))
+  (verify
+   (test "Spec section borge/docs/facts.borg#dune-facts is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
   (doc (|
       Emitted by the dune adapter, which is just the borge sexp
       parser pointed at dune files:
@@ -88,6 +108,11 @@
  )
  (section determinism
   (status implemented)
+  (execution
+   (scope m1)
+   (kind code))
+  (verify
+   (test "Spec section borge/docs/facts.borg#determinism is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
   (doc (|
       Fact emission order is deterministic: files walked in sorted
       path order, facts within a file in source position order.
@@ -97,6 +122,11 @@
  )
  (section acceptance
   (status implemented)
+  (execution
+   (scope m1)
+   (kind code))
+  (verify
+   (test "Spec section borge/docs/facts.borg#acceptance is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
   (doc (|
       `borge facts` run over this repository emits every vocabulary
       entry above at least once, parses back through the spec parser,

@@ -6,6 +6,11 @@
   |))
  (section rule-interface
   (status implemented)
+  (execution
+   (scope m1)
+   (kind code))
+  (verify
+   (test "Spec section borge/docs/rules.borg#rule-interface is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
   (doc (|
       A rule is:
       - id: short atom (module-has-spec, surface-drift, ...)
@@ -20,6 +25,11 @@
  )
  (section spec-rules
   (status implemented)
+  (execution
+   (scope m1)
+   (kind code))
+  (verify
+   (test "Spec section borge/docs/rules.borg#spec-rules is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
   (doc (|
       Rules over spec facts alone (the lint half):
       - structural-balance: handled pre-store by balance/parse
@@ -43,6 +53,11 @@
  )
  (section ocaml-rules
   (status implemented)
+  (execution
+   (scope m1)
+   (kind code))
+  (verify
+   (test "Spec section borge/docs/rules.borg#ocaml-rules is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
   (doc (|
       Default set shipped with the OCaml adapter (all p0):
       - module-has-spec: every module bound in a dune (library ...)
@@ -63,6 +78,11 @@
  )
  (section stats
   (status implemented)
+  (execution
+   (scope m1)
+   (kind code))
+  (verify
+   (test "Spec section borge/docs/rules.borg#stats is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
   (doc (|
       `borge stats` is a projection, not a rule: aggregates counts
       from the store (modules, bindings, spec sections by status,
@@ -71,6 +91,11 @@
  )
  (section user-rules
   (status planned)
+  (execution
+   (scope m1)
+   (kind code))
+  (verify
+   (test "Spec section borge/docs/rules.borg#user-rules is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
   (doc (|
       User-defined rules live in the project's own spec as
       (rule ...) stanzas naming an id, severity, and a query

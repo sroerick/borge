@@ -7,6 +7,11 @@
   |))
  (section policy
   (status implemented)
+  (execution
+   (scope m1)
+   (kind code))
+  (verify
+   (test "Spec section borge/docs/parity.borg#policy is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
   (doc (|
       A 1.0 command is ported when its behavior is deterministic,
       file-versus-file, and free of agent or git state. Commands that
@@ -16,6 +21,11 @@
  )
  (section commands
   (status implemented)
+  (execution
+   (scope m1)
+   (kind code))
+  (verify
+   (test "Spec section borge/docs/parity.borg#commands is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
   (doc (|
       Ported in full: fmt (-o, --check, --diff, --quiet, --repair),
       print, nodes, normalize, inline, version, book print, book export.
@@ -41,6 +51,11 @@
  )
  (section divergences
   (status implemented)
+  (execution
+   (scope m1)
+   (kind code))
+  (verify
+   (test "Spec section borge/docs/parity.borg#divergences is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
   (doc (|
       Recorded, intentional:
       - Printer: value-less annotated comments print without a value
@@ -58,6 +73,11 @@
  )
  (section gaps
   (status in-progress)
+  (execution
+   (scope m1)
+   (kind code))
+  (verify
+   (test "Spec section borge/docs/parity.borg#gaps is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
   (doc (|
         Open parity work, in priority order:
         - 1.0 drift --modules/--docs filters if users depend on them.

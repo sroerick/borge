@@ -6,6 +6,11 @@
   |))
  (section spec-plumbing
   (status implemented)
+  (execution
+   (scope m1)
+   (kind code))
+  (verify
+   (test "Spec section borge/docs/cli.borg#spec-plumbing is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
   (doc (|
       Balance, parse, fmt, normalize, inline, nodes, print, version,
       book. All ported from 1.0 with behavior unchanged. fmt remains
@@ -17,6 +22,11 @@
  )
  (section facts-command
   (status implemented)
+  (execution
+   (scope m1)
+   (kind code))
+  (verify
+   (test "Spec section borge/docs/cli.borg#facts-command is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
   (doc (|
         `borge facts [PATH]` emits the full fact stream for the project
         as borge sexps, one fact per form, deterministic order
@@ -29,6 +39,11 @@
  )
  (section analysis-commands
   (status implemented)
+  (execution
+   (scope m1)
+   (kind code))
+  (verify
+   (test "Spec section borge/docs/cli.borg#analysis-commands is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
   (doc (|
       - `borge check`: run every applicable rule pack, print issues
         grouped by severity, exit 1 on errors. --rule ID to run one.
@@ -47,6 +62,11 @@
  )
  (section absent-commands
   (status planned)
+  (execution
+   (scope m1)
+   (kind code))
+  (verify
+   (test "Spec section borge/docs/cli.borg#absent-commands is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
   (doc (|
       Not present: plan, make, execute, generate, review, commit,
       abort, merge, merge-queue, inbox, issue, log, diff, undo.

@@ -8,6 +8,11 @@
   |))
  (section admission-rules
   (status planned)
+  (execution
+   (scope m1)
+   (kind code))
+  (verify
+   (test "Spec section borge/docs/generation.borg#admission-rules is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
   (doc (|
       A generator is admitted only when all three hold:
 
@@ -28,6 +33,11 @@
  )
  (section reference-projection
   (status planned)
+  (execution
+   (scope m1)
+   (kind code))
+  (verify
+   (test "Spec section borge/docs/generation.borg#reference-projection is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
   (doc (|
       `borge book` is the reference projection: fully owned output,
       full rewrite each run, never human-edited. Any future
