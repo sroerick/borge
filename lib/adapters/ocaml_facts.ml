@@ -155,13 +155,24 @@ let of_file path =
   let is_interface = Filename.check_suffix path ".mli" in
   of_string ~path ~is_interface src
 
-(** All OCaml facts under [dir], files in sorted path order. *)
+(** The adapter descriptor (docs/adapters.borg, contract): a predicate
+    over the root spec's convention declaration plus the file extension,
+    an extractor, and its declared depth (parse, p0). *)
+let adapter : Adapter.t =
+  {
+    name = "ocaml";
+    depth = Adapter.Parse;
+    belongs =
+      (fun ~convention ~path ->
+        convention = "ocaml-dune"
+        && (Filename.check_suffix path ".ml"
+           || Filename.check_suffix path ".mli"));
+    extract =
+      (fun ~path src ->
+        of_string ~path ~is_interface:(Filename.check_suffix path ".mli") src);
+  }
+
+(** All OCaml facts under [dir], files in sorted path order. A file that
+    cannot be read or parsed degrades to zero facts plus an advisory. *)
 let collect dir =
-  Util.find_ocaml_files dir
-  |> List.concat_map (fun path ->
-         match of_file path with
-         | facts -> facts
-         | exception exn ->
-             Printf.eprintf "advisory: %s: %s (zero facts for this file)\n"
-               path (Printexc.to_string exn);
-             [])
+  Util.find_ocaml_files dir |> List.concat_map (Adapter.run_file adapter)

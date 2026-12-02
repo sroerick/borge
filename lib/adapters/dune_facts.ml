@@ -98,13 +98,19 @@ let of_string ~path src =
 
 let of_file path = of_string ~path (Util.read_file path)
 
-(** All dune facts under [dir], files in sorted path order. *)
+(** The adapter descriptor (docs/adapters.borg, contract): dune files
+    under the ocaml-dune convention, extractor, declared p0 depth. *)
+let adapter : Adapter.t =
+  {
+    name = "dune";
+    depth = Adapter.Parse;
+    belongs =
+      (fun ~convention ~path ->
+        convention = "ocaml-dune" && Filename.basename path = "dune");
+    extract = (fun ~path src -> of_string ~path src);
+  }
+
+(** All dune facts under [dir], files in sorted path order. A file that
+    cannot be read or parsed degrades to zero facts plus an advisory. *)
 let collect dir =
-  Util.find_dune_files dir
-  |> List.concat_map (fun path ->
-         match of_file path with
-         | facts -> facts
-         | exception exn ->
-             Printf.eprintf "advisory: %s: %s (zero facts for this file)\n"
-               path (Printexc.to_string exn);
-             [])
+  Util.find_dune_files dir |> List.concat_map (Adapter.run_file adapter)
