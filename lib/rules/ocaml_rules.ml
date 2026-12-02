@@ -144,13 +144,31 @@ let orphan_source ctx =
     and pp/lisp/lib/ast.ml both answer to "ast" — and only the one in the
     spec file's own project is that section's subject. *)
 let project_root ctx path =
+  (* [path] can be absolute while [ctx.root] is not (a scan rooted at an
+     absolute path hands every fact an absolute path). Strip the scan root
+     first, so the walk names real components instead of concatenating a
+     root onto an already-rooted path. Without this the walk finds no
+     dune-project above either the spec or the source, both sides answer
+     None, and scoping silently switches off across the whole tree. *)
+  let strip_root path =
+    let root =
+      if Filename.check_suffix ctx.root "/" then ctx.root else ctx.root ^ "/"
+    in
+    let n = String.length root in
+    if String.length path >= n && String.sub path 0 n = root then
+      String.sub path n (String.length path - n)
+    else path
+  in
+  let rel = strip_root path in
   let rec up dir =
     let full =
-      match dir with
-      | "" | "." -> ctx.root
-      | d -> Filename.concat ctx.root d
+      if Filename.is_relative rel then
+        match dir with
+        | "" | "." -> ctx.root
+        | d -> Filename.concat ctx.root d
+      else dir
     in
-    if Sys.file_exists (Filename.concat full "dune-project") then Some dir
+    if Sys.file_exists (Filename.concat full "dune-project") then Some full
     else
       match dir with
       | "" | "." | "/" -> None
@@ -158,7 +176,7 @@ let project_root ctx path =
           let parent = Filename.dirname d in
           if parent = d then None else up parent
   in
-  up (Filename.dirname path)
+  up (Filename.dirname rel)
 
 (** Same dune project, or unknown on either side (then don't scope). *)
 let same_project ctx spec_path module_path =

@@ -582,6 +582,56 @@ let test_rule_surface_drift_scoped_to_dune_project () =
     [ "a/lib"; "b/lib"; "a/docs"; "a"; "b" ];
   Unix.rmdir dir
 
+(* A scan rooted at an absolute path hands every fact an absolute path of
+   its own, which the scan root may or may not prefix. The project walk has
+   to name real path components either way: concatenating the root onto an
+   already-rooted path finds no dune-project on either side, both sides then
+   answer None, and scoping silently switches off -- so borge docs/sexp.borg
+   is told about pp/lisp/lib/ast.ml's definitions. *)
+let test_rule_surface_drift_absolute_paths () =
+  let dir = Filename.temp_file "borge_drift_abs_" "" in
+  Sys.remove dir;
+  Unix.mkdir dir 0o755;
+  List.iter
+    (fun sub -> Unix.mkdir (Filename.concat dir sub) 0o755)
+    [ "a"; "b"; "a/docs"; "a/lib"; "b/lib" ];
+  List.iter
+    (fun path -> close_out (open_out (Filename.concat dir path)))
+    [ "a/dune-project"; "b/dune-project"; "a/lib/demo.ml"; "b/lib/demo.ml" ];
+  let abs = Filename.concat dir in
+  let exports =
+    fact "exports" (abs "a/docs/d.borg") (pos 1 1)
+      [ atom "demo"; lst [ atom "a" ] ]
+  in
+  let vb name path =
+    fact "value-binding" path (pos 1 1)
+      [ atom name; lst [ atom "rec"; atom "false" ] ]
+  in
+  let ctx facts = { (ctx_of facts) with Borge_rules.Rules.root = dir } in
+  let same =
+    Borge_rules.Ocaml_rules.surface_drift
+      (ctx [ exports; vb "a" (abs "a/lib/demo.ml") ])
+  in
+  Alcotest.(check int) "no drift inside one dune project" 0
+    (List.length same);
+  let cross =
+    Borge_rules.Ocaml_rules.surface_drift
+      (ctx
+         [ exports; vb "a" (abs "a/lib/demo.ml"); vb "z" (abs "b/lib/demo.ml") ])
+  in
+  Alcotest.(check int) "a sibling project's demo.ml is not this section" 0
+    (List.length cross);
+  List.iter
+    (fun path -> Sys.remove (Filename.concat dir path))
+    [ "a/lib/demo.ml"; "b/lib/demo.ml" ];
+  List.iter
+    (fun path -> Sys.remove (Filename.concat dir path))
+    [ "a/dune-project"; "b/dune-project" ];
+  List.iter
+    (fun sub -> Unix.rmdir (Filename.concat dir sub))
+    [ "a/lib"; "b/lib"; "a/docs"; "a"; "b" ];
+  Unix.rmdir dir
+
 let test_rule_orphan_source () =
   let stanza =
     fact "stanza" "lib/dune" (pos 1 1)
@@ -1100,6 +1150,8 @@ let () =
           Alcotest.test_case "surface-drift" `Quick test_rule_surface_drift;
           Alcotest.test_case "surface-drift is dune-project scoped" `Quick
             test_rule_surface_drift_scoped_to_dune_project;
+          Alcotest.test_case "surface-drift scopes absolute fact paths" `Quick
+            test_rule_surface_drift_absolute_paths;
           Alcotest.test_case "orphan-source" `Quick test_rule_orphan_source;
           Alcotest.test_case "orphan-source include_subdirs" `Quick
             test_rule_orphan_source_include_subdirs;
