@@ -466,6 +466,51 @@ let test_dune_facts () =
     [ "library (name demo)"; "modules (a b)"; "libraries (str unix)";
       "executables (name main)"; "test (name demo_test)" ]
 
+(* --- adapter contract ---------------------------------------------- *)
+
+let adapters = [ Borge_adapters.Ocaml_facts.adapter; Borge_adapters.Dune_facts.adapter ]
+
+let test_adapter_contract () =
+  List.iter
+    (fun (adapter : Borge_adapters.Adapter.t) ->
+      Alcotest.(check bool)
+        (Printf.sprintf "%s declares a p0/p1 depth" adapter.name)
+        true
+        (adapter.depth = Borge_adapters.Adapter.Parse
+        || adapter.depth = Borge_adapters.Adapter.Typed);
+      Alcotest.(check bool)
+        (Printf.sprintf "%s publishes its depth as a string" adapter.name)
+        true
+        (Borge_adapters.Adapter.string_of_depth adapter.depth = "p0"
+        || Borge_adapters.Adapter.string_of_depth adapter.depth = "p1"))
+    adapters;
+  (* predicates: convention declaration plus file extension *)
+  let ocaml = Borge_adapters.Ocaml_facts.adapter in
+  let dune = Borge_adapters.Dune_facts.adapter in
+  Alcotest.(check bool) "ocaml claims .ml" true
+    (ocaml.belongs ~convention:"ocaml-dune" ~path:"lib/a.ml");
+  Alcotest.(check bool) "ocaml claims .mli" true
+    (ocaml.belongs ~convention:"ocaml-dune" ~path:"lib/a.mli");
+  Alcotest.(check bool) "ocaml rejects .borg" false
+    (ocaml.belongs ~convention:"ocaml-dune" ~path:"a.borg");
+  Alcotest.(check bool) "ocaml rejects other conventions" false
+    (ocaml.belongs ~convention:"go-modules" ~path:"lib/a.ml");
+  Alcotest.(check bool) "dune claims dune files" true
+    (dune.belongs ~convention:"ocaml-dune" ~path:"lib/dune");
+  Alcotest.(check bool) "dune rejects .ml" false
+    (dune.belongs ~convention:"ocaml-dune" ~path:"lib/a.ml")
+
+(* A failing adapter yields zero facts plus an advisory, never an abort. *)
+let test_adapter_degrades () =
+  List.iter
+    (fun (adapter : Borge_adapters.Adapter.t) ->
+      Alcotest.(check int)
+        (Printf.sprintf "%s degrades bad input to zero facts" adapter.name)
+        0
+        (List.length
+           (Borge_adapters.Adapter.run adapter ~path:"broken.src" "( unbalanced")))
+    adapters
+
 (* --- rules ---------------------------------------------------------- *)
 
 let test_rule_orphan_section () =
@@ -1168,6 +1213,11 @@ let () =
         [ Alcotest.test_case "parsetree facts" `Quick test_ocaml_facts;
           Alcotest.test_case "interface facts" `Quick test_ocaml_interface_facts ] );
       ("dune", [ Alcotest.test_case "stanza facts" `Quick test_dune_facts ]);
+      ( "adapters",
+        [ Alcotest.test_case "contract: predicate, extractor, depth" `Quick
+            test_adapter_contract;
+          Alcotest.test_case "failure degrades to zero facts" `Quick
+            test_adapter_degrades ] );
       ( "rules",
         [ Alcotest.test_case "orphan-section" `Quick test_rule_orphan_section;
           Alcotest.test_case "orphan-section inherits project status" `Quick
