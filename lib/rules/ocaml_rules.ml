@@ -138,15 +138,44 @@ let orphan_source ctx =
          issue ~rule:"orphan-source" ~severity:Warning ~path:p
            "source file is not claimed by any dune stanza")
 
+(** The dune project a file belongs to: the nearest ancestor directory
+    (relative to the scan root) that holds a dune-project file. Two
+    modules can share a basename across projects — borge/lib/lang/ast.ml
+    and pp/lisp/lib/ast.ml both answer to "ast" — and only the one in the
+    spec file's own project is that section's subject. *)
+let project_root ctx path =
+  let rec up dir =
+    let full =
+      match dir with
+      | "" | "." -> ctx.root
+      | d -> Filename.concat ctx.root d
+    in
+    if Sys.file_exists (Filename.concat full "dune-project") then Some dir
+    else
+      match dir with
+      | "" | "." | "/" -> None
+      | d ->
+          let parent = Filename.dirname d in
+          if parent = d then None else up parent
+  in
+  up (Filename.dirname path)
+
+(** Same dune project, or unknown on either side (then don't scope). *)
+let same_project ctx spec_path module_path =
+  match (project_root ctx spec_path, project_root ctx module_path) with
+  | Some a, Some b -> a = b
+  | _ -> true
+
 (** Exported-but-undefined and defined-but-unexported, for sections that
     declare (exports ...). Vacuous when no section declares exports. *)
 let surface_drift ctx =
-  let defined_for name =
+  let defined_for ~from name =
     ctx.facts
     |> List.filter (fun (f : Facts.fact) ->
            (f.kind = "value-binding" || f.kind = "type-decl"
            || f.kind = "exception-decl")
-           && norm (Filename.remove_extension (Filename.basename f.path)) = name)
+           && norm (Filename.remove_extension (Filename.basename f.path)) = name
+           && same_project ctx from f.path)
     |> List.filter_map (fun (f : Facts.fact) ->
            List.find_map
              (fun p ->
@@ -162,7 +191,7 @@ let surface_drift ctx =
          | Borge_lang.Ast.Atom (_, name) :: Borge_lang.Ast.List (_, items) :: _ ->
              let name = norm name in
              let exports = List.filter_map atom_of items in
-             let defined = defined_for name in
+             let defined = defined_for ~from:f.path name in
              if defined = [] then []
              else
                let missing =
