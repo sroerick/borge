@@ -32,7 +32,7 @@
       (status implemented) with the commit that proves it.
     |))
   (subsection deferred
-   (status planned)
+   (status implemented)
    (execution
     (scope m1)
     (kind code))
@@ -41,12 +41,20 @@
    (doc (|
        Deferred by design, each with its gate:
        - typedtree layer (p1 facts): runs only when an active rule
-         declares p1 depth; every current rule is p0.
+         declares p1 depth; every current rule is p0
+         (docs/adapters.borg, typedtree-layer; lib/rules/ocaml_rules.ml).
        - user-defined rules: after built-ins stay green on this repo
-         and ../borge.
-       - Go and Rust adapters: after the OCaml pack is green on self.
+         and ../borge (docs/rules.borg, user-rules).
+       - Go and Rust adapters: after the OCaml pack is green on self
+         (docs/adapters.borg, other-languages).
        - generation admission rules: nothing generates yet; book is
-         the reference projection.
+         the reference projection (docs/generation.borg,
+         admission-rules).
+
+       No code leaf is pending here: a deferral is discharged by the
+       section it names flipping, and the test "deferred gates" pins
+       each claim above to the doc and rule pack it cites, so a
+       deferral cannot silently drop its gate.
      |))
   )
  )

@@ -1116,6 +1116,32 @@ let test_readme_documents_surface () =
       "comment-integrity"; "module-has-spec"; "surface-drift";
       "orphan-source"; "export-has-doc"; "scripts/check.sh"; ".borg" ]
 
+(* The pinned requirement spec.borge.docs.porting#order/deferred says every
+   deferral carries its gate: prose citing the doc and the rule pack that
+   hold it. This pins each claim to its citation, so a deferral cannot drop
+   its gate without failing here. *)
+let test_deferred_gates () =
+  let root = project_root () in
+  let porting = read (Filename.concat root "docs/porting.borg") in
+  List.iter
+    (fun (doc, heading) ->
+      Alcotest.(check bool)
+        (Printf.sprintf "deferred cites %s" doc)
+        true (substring doc porting);
+      Alcotest.(check bool)
+        (Printf.sprintf "%s declares %s" doc heading)
+        true (substring heading (read (Filename.concat root doc))))
+    [ ("docs/adapters.borg", "(section typedtree-layer");
+      ("docs/adapters.borg", "(section other-languages");
+      ("docs/rules.borg", "(section user-rules");
+      ("docs/generation.borg", "(section admission-rules") ];
+  Alcotest.(check bool) "typedtree layer is opt-in p1 depth"
+    true
+    (substring "All p0"
+       (read (Filename.concat root "lib/rules/ocaml_rules.ml")));
+  Alcotest.(check bool) "the order section is still in progress"
+    true (substring "(section order\n  (status in-progress)" porting)
+
 let () =
   Alcotest.run "borge"
     [ ( "language",
@@ -1178,4 +1204,6 @@ let () =
             Alcotest.test_case "version matches dune-project" `Quick
               test_version_matches_dune_project;
             Alcotest.test_case "readme documents surface" `Quick
-              test_readme_documents_surface ] ) ]
+              test_readme_documents_surface ] );
+        ( "docs",
+          [ Alcotest.test_case "deferred gates" `Quick test_deferred_gates ] ) ]
