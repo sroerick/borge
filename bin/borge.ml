@@ -515,12 +515,25 @@ let check_cmd =
   Cmd.v (Cmd.info "check" ~doc:"run every applicable rule pack")
     Term.(const run $ check_dir $ rule_arg $ quiet $ json_out)
 
+let drift_modules =
+  Arg.(value & flag & info ["modules"]
+         ~doc:"Run only module/surface/export drift rules")
+
+let drift_docs =
+  Arg.(value & flag & info ["docs"]
+         ~doc:"Run only doc/readme/spec drift rules")
+
 let drift_cmd =
-  let run dir only quiet json =
-    run_rule_pack dir only Borge_rules.Ocaml_rules.ocaml_rules quiet json
+  let run dir only modules docs quiet json =
+    let rules =
+      Borge_rules.Ocaml_rules.select_drift ~modules ~docs
+        Borge_rules.Ocaml_rules.ocaml_rules
+    in
+    run_rule_pack dir only rules quiet json
   in
   Cmd.v (Cmd.info "drift" ~doc:"spec-versus-code drift (the OCaml rule pack)")
-    Term.(const run $ check_dir $ rule_arg $ quiet $ json_out)
+    Term.(const run $ check_dir $ rule_arg $ drift_modules $ drift_docs $ quiet
+          $ json_out)
 
 let lint_cmd =
   let run dir only quiet json =

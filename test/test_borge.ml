@@ -1105,6 +1105,69 @@ let test_absent_commands () =
     "../borge/docs/orchestration-deprecation.borg"
     Util.Absent.deprecation_doc
 
+(* borge drift --modules / --docs select one drift class; passing neither
+   or both selects the whole pack, so a filter never hides a rule from a
+   run that asked for everything. *)
+let test_drift_filters () =
+  let rules = Borge_rules.Ocaml_rules.ocaml_rules in
+  let ids rs = List.map (fun (r : Borge_rules.Rules.rule) -> r.id) rs in
+  let select ~modules ~docs =
+    ids (Borge_rules.Ocaml_rules.select_drift ~modules ~docs rules)
+  in
+  Alcotest.(check (list string)) "default runs all drift rules"
+    (ids rules) (select ~modules:false ~docs:false);
+  Alcotest.(check (list string)) "--modules and --docs run all drift rules"
+    (ids rules) (select ~modules:true ~docs:true);
+  Alcotest.(check (list string)) "--modules runs the module/surface rules"
+    [ "module-has-spec"; "orphan-source"; "surface-drift" ]
+    (select ~modules:true ~docs:false);
+  Alcotest.(check (list string)) "--docs runs the doc rules"
+    [ "export-has-doc" ] (select ~modules:false ~docs:true);
+  Alcotest.(check bool) "every rule falls in exactly one class" true
+    (List.sort compare (ids rules)
+     = List.sort compare
+         (Borge_rules.Ocaml_rules.module_rules @ Borge_rules.Ocaml_rules.doc_rules))
+
+let test_drift_cli_flags () =
+  let substring needle haystack =
+    let n = String.length needle and h = String.length haystack in
+    let rec go i = i + n <= h && (String.sub haystack i n = needle || go (i + 1)) in
+    go 0
+  in
+  let exe = "../bin/borge.exe" in
+  let read_all cmd =
+    let ic = Unix.open_process_in cmd in
+    let buf = Buffer.create 256 in
+    (try
+       while true do
+         Buffer.add_string buf (input_line ic);
+         Buffer.add_char buf '\n'
+       done
+     with End_of_file -> ());
+    (match Unix.close_process_in ic with
+    | Unix.WEXITED 0 -> ()
+    | _ -> Alcotest.failf "%s failed" cmd);
+    Buffer.contents buf
+  in
+  let help = read_all (exe ^ " drift --help") in
+  List.iter
+    (fun flag ->
+      Alcotest.(check bool)
+        (Printf.sprintf "borge drift --help advertises %s" flag)
+        true (substring flag help))
+    [ "--modules"; "--docs" ];
+  (* each flag parses as a boolean filter; on an empty tree every run is
+     clean, so a non-zero status here would mean the flag was rejected *)
+  let empty = Filename.temp_file "borge_drift_cli_" "" in
+  Sys.remove empty;
+  Unix.mkdir empty 0o755;
+  List.iter
+    (fun flags ->
+      let out = read_all (Printf.sprintf "%s drift %s %s" exe flags empty) in
+      Alcotest.(check string) (Printf.sprintf "drift %s is clean" flags) "" out)
+    [ ""; "--modules"; "--docs"; "--modules --docs" ];
+  Unix.rmdir empty
+
 let test_rule_project_has_readme () =
   let dir = Filename.temp_file "borge_readme_" "" in
   Sys.remove dir;
@@ -1246,7 +1309,11 @@ let () =
           Alcotest.test_case "execution-contract rejects duplicate dependencies" `Quick
             test_execution_contract_rejects_duplicate_dependencies;
           Alcotest.test_case "comment-integrity" `Quick test_rule_comment_integrity;
-          Alcotest.test_case "project-has-readme" `Quick test_rule_project_has_readme ] );
+          Alcotest.test_case "project-has-readme" `Quick test_rule_project_has_readme;
+          Alcotest.test_case "drift --modules/--docs filters" `Quick
+            test_drift_filters;
+          Alcotest.test_case "drift --modules/--docs CLI" `Quick
+            test_drift_cli_flags ] );
         ( "cli",
           [ Alcotest.test_case "count sections" `Quick test_count_sections;
             Alcotest.test_case "json stable" `Quick test_json_stable;

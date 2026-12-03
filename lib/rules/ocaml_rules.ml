@@ -268,3 +268,18 @@ let ocaml_rules : Rules.rule list =
     { id = "surface-drift"; severity = Error; depth = P0; run = surface_drift };
     { id = "export-has-doc"; severity = Warning; depth = P0; run = export_has_doc };
   ]
+
+(** The two drift classes the CLI can select with --modules/--docs:
+    module surface (what dune builds versus what the spec names) and
+    documentation (what the interface owes its reader). *)
+let module_rules = [ "module-has-spec"; "orphan-source"; "surface-drift" ]
+let doc_rules = [ "export-has-doc" ]
+
+(** [--modules] alone selects the module class, [--docs] alone the doc
+    class; neither or both select the whole pack, so a filter can never
+    hide a rule from a run that asked for every rule. *)
+let select_drift ~modules ~docs rules =
+  if modules = docs then rules
+  else
+    let ids = if modules then module_rules else doc_rules in
+    List.filter (fun (r : Rules.rule) -> List.mem r.id ids) rules
