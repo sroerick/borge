@@ -521,7 +521,7 @@ let drift_modules =
 
 let drift_docs =
   Arg.(value & flag & info ["docs"]
-         ~doc:"Run only doc/readme/spec drift rules")
+         ~doc:"Run only interface documentation drift rules (export-has-doc)")
 
 let drift_cmd =
   let run dir only modules docs quiet json =

@@ -36,9 +36,9 @@
         - parse (FILE, --quiet, --json); 1.0 also had --diagnostics.
         - check as the rule packs (--rule, --quiet, --json); 1.0 also had
           --worktree. --worktree is git/CI orchestration and stays out.
-        - drift as the OCaml rule pack (--rule, --quiet, --json); 1.0 also
-          had --strict, --verbose, --modules, --docs. --fix, --no-commit
-          and --agent are absent by contract.
+        - drift as the OCaml rule pack (--rule, --modules, --docs,
+          --quiet, --json); 1.0 also had --strict, --verbose. --fix,
+          --no-commit and --agent are absent by contract.
         - lint (--rule, --quiet, --json); 1.0 also had --code-doc,
           --mechanical, --literacy.
         - report (--quiet, --json).
@@ -72,15 +72,15 @@
     |))
  )
  (section gaps
-  (status in-progress)
+  (status verified)
   (execution
    (scope m1)
    (kind code))
   (verify
    (test "Spec section borge/docs/parity.borg#gaps is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
   (doc (|
-        Open parity work, in priority order:
-        - 1.0 drift --modules/--docs filters if users depend on them.
+        Closed parity work:
+        - 1.0 drift --modules/--docs filters implemented and verified.
     |))
  )
 )

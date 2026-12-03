@@ -1135,7 +1135,7 @@ let test_drift_cli_flags () =
     go 0
   in
   let exe = "../bin/borge.exe" in
-  let read_all cmd =
+  let run_cmd cmd =
     let ic = Unix.open_process_in cmd in
     let buf = Buffer.create 256 in
     (try
@@ -1144,29 +1144,56 @@ let test_drift_cli_flags () =
          Buffer.add_char buf '\n'
        done
      with End_of_file -> ());
-    (match Unix.close_process_in ic with
-    | Unix.WEXITED 0 -> ()
-    | _ -> Alcotest.failf "%s failed" cmd);
-    Buffer.contents buf
+    let st = Unix.close_process_in ic in
+    (st, Buffer.contents buf)
   in
-  let help = read_all (exe ^ " drift --help") in
+  let (st_help, help) = run_cmd (exe ^ " drift --help=plain") in
+  Alcotest.(check bool) "borge drift --help=plain exits 0" true (st_help = Unix.WEXITED 0);
   List.iter
     (fun flag ->
       Alcotest.(check bool)
-        (Printf.sprintf "borge drift --help advertises %s" flag)
+        (Printf.sprintf "borge drift --help=plain advertises %s" flag)
         true (substring flag help))
     [ "--modules"; "--docs" ];
-  (* each flag parses as a boolean filter; on an empty tree every run is
-     clean, so a non-zero status here would mean the flag was rejected *)
-  let empty = Filename.temp_file "borge_drift_cli_" "" in
-  Sys.remove empty;
-  Unix.mkdir empty 0o755;
-  List.iter
-    (fun flags ->
-      let out = read_all (Printf.sprintf "%s drift %s %s" exe flags empty) in
-      Alcotest.(check string) (Printf.sprintf "drift %s is clean" flags) "" out)
-    [ ""; "--modules"; "--docs"; "--modules --docs" ];
-  Unix.rmdir empty
+  (* End-to-end fixture carrying BOTH a module-class issue (orphan-source)
+     and a doc-class issue (export-has-doc) to prove CLI flags filter live. *)
+  let dir = Filename.temp_file "borge_drift_cli_" "" in
+  Sys.remove dir;
+  Unix.mkdir dir 0o755;
+  let write_file rel content =
+    let p = Filename.concat dir rel in
+    let oc = open_out p in
+    output_string oc content;
+    close_out oc
+  in
+  let rm_rf () =
+    List.iter
+      (fun rel ->
+        let p = Filename.concat dir rel in
+        if Sys.file_exists p then Sys.remove p)
+      [ "dune-project"; "dune"; "foo.ml"; "foo.mli"; "orphan.ml"; "demo.borg" ];
+    if Sys.file_exists dir then Unix.rmdir dir
+  in
+  Fun.protect ~finally:rm_rf (fun () ->
+    write_file "dune-project" "(lang dune 3.0)\n(name demo)\n";
+    write_file "dune" "(library (name demo) (modules foo))\n";
+    write_file "foo.ml" "let f x = x\n";
+    write_file "foo.mli" "val f : 'a -> 'a\n";
+    write_file "orphan.ml" "let unused = 1\n";
+    write_file "demo.borg"
+      "(project demo\n (status in-progress)\n (convention ocaml-dune)\n (section core\n  (status in-progress)\n  (implements foo.ml)))\n";
+    let (_, out_mod) = run_cmd (Printf.sprintf "%s drift --modules %s" exe dir) in
+    Alcotest.(check bool) "--modules reports orphan-source" true (substring "[orphan-source]" out_mod);
+    Alcotest.(check bool) "--modules omits export-has-doc" false (substring "[export-has-doc]" out_mod);
+    let (_, out_doc) = run_cmd (Printf.sprintf "%s drift --docs %s" exe dir) in
+    Alcotest.(check bool) "--docs reports export-has-doc" true (substring "[export-has-doc]" out_doc);
+    Alcotest.(check bool) "--docs omits orphan-source" false (substring "[orphan-source]" out_doc);
+    let (_, out_all) = run_cmd (Printf.sprintf "%s drift %s" exe dir) in
+    Alcotest.(check bool) "default reports orphan-source" true (substring "[orphan-source]" out_all);
+    Alcotest.(check bool) "default reports export-has-doc" true (substring "[export-has-doc]" out_all);
+    let (_, out_both) = run_cmd (Printf.sprintf "%s drift --modules --docs %s" exe dir) in
+    Alcotest.(check bool) "--modules --docs reports orphan-source" true (substring "[orphan-source]" out_both);
+    Alcotest.(check bool) "--modules --docs reports export-has-doc" true (substring "[export-has-doc]" out_both))
 
 let test_rule_project_has_readme () =
   let dir = Filename.temp_file "borge_readme_" "" in
