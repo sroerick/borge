@@ -105,6 +105,16 @@
    (test "Spec section borge/docs/lib.borg#util is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
   (doc (|File and path helpers shared by the libraries and the CLI.|))
  )
+ (section sha256
+  (status implemented)
+  (execution
+   (scope m1)
+   (kind code))
+  (implements lib/util/sha256.ml)
+  (verify
+   (test "Spec section borge/docs/lib.borg#sha256 is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
+  (doc (|Pure stdlib-only SHA-256 (FIPS 180-4): message padding, big-endian word load, the 64-round compression against the fixed constant table, and hex giving the 64-character lowercase digest. Backs node and verify hashes in spec facts and status derivation.|))
+ )
  (section absent
   (status implemented)
   (execution
@@ -122,6 +132,16 @@
   (verify
    (test "Spec section borge/docs/lib.borg#facts is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
   (doc (|Fact shape, store queries, compact single-line serializer.|))
+ )
+ (section status_render
+  (status implemented)
+  (execution
+   (scope m1)
+   (kind code))
+  (implements lib/facts/status_render.ml)
+  (verify
+   (test "Spec section borge/docs/lib.borg#status_render is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
+  (doc (|Pure status derivation and --check verification for executable Borge leaves (docs/org-tree-node-contract.md §4.6.3-4.6.4): loads the evidence JSON into a node_evidence table, derives planned/in-progress/implemented/verified from node and verify sha256s, landed and lease flags, refuses duplicate or forbidden statuses, and either rewrites stale status forms through the canonical printer or reports them as diagnostics.|))
  )
  (section spec_facts
   (status implemented)
@@ -149,6 +169,16 @@
   (verify
    (test "Spec section borge/docs/lib.borg#dune_facts is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
   (doc (|Dune stanza facts, including include_subdirs directives.|))
+ )
+ (section adapter
+  (status implemented)
+  (execution
+   (scope m1)
+   (kind code))
+  (implements lib/adapters/adapter.ml)
+  (verify
+   (test "Spec section borge/docs/lib.borg#adapter is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
+  (doc (|The adapter contract (docs/adapters.borg, contract): one record carrying a name, a declared depth (p0 parse or p1 typed), a belongs predicate (root-spec convention plus extension) and a pure extractor; run and run_file call the extractor and degrade a failing adapter to zero facts plus an advisory instead of aborting the pipeline. Adapters never write.|))
  )
  (section rules
   (status implemented)
