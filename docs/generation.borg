@@ -32,7 +32,7 @@
     |))
  )
  (section reference-projection
-  (status planned)
+  (status verified)
   (execution
    (scope m1)
    (kind code))
