@@ -59,7 +59,7 @@
   )
  )
  (section what-not-to-port
-  (status planned)
+  (status verified)
   (execution
    (scope m1)
    (kind code))

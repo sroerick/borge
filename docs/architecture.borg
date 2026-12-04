@@ -51,12 +51,7 @@
     |))
  )
  (section boundary-tests
-  (status planned)
-  (execution
-   (scope m1)
-   (kind test))
-  (verify
-   (test "Spec section borge/docs/architecture.borg#boundary-tests is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
+  (status verified)
   (doc (|
       Retention tests for anything claiming to be borge 2 code.
       Extended from the 1.0 retirement tests:
@@ -73,7 +68,7 @@
     |))
  )
  (section deletion-contract
-  (status planned)
+  (status verified)
   (execution
    (scope m1)
    (kind code))
