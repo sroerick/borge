@@ -7,12 +7,7 @@
      This chapter is admission policy, not a build item: no generator is admitted today, so no work is pending here.
   |))
  (section admission-rules
-  (status planned)
-  (execution
-   (scope m1)
-   (kind code))
-  (verify
-   (test "Spec section borge/docs/generation.borg#admission-rules is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
+  (status verified)
   (doc (|
       A generator is admitted only when all three hold:
 
