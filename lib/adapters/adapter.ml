@@ -47,3 +47,112 @@ let run_file t path =
   match Util.read_file path with
   | src -> run t ~path src
   | exception exn -> degrade path t.name exn
+
+(** [select ~needed ~convention ~path adapters] returns the adapters in
+    [adapters] whose depth is requested by [needed] and whose predicate
+    claims [(convention, path)]. *)
+let select ~needed ~convention ~path adapters =
+  List.filter
+    (fun (t : t) -> enabled ~needed t && t.belongs ~convention ~path)
+    adapters
+
+(** True iff [s] is a non-empty bare Borge symbol that round-trips through
+    [Borge_lang.Lexer]. *)
+let is_valid_atom s =
+  let n = String.length s in
+  if n = 0 then false
+  else
+    let rec go i =
+      if i >= n then true
+      else Borge_lang.Lexer.is_symbol_char s.[i] && go (i + 1)
+    in
+    go 0
+
+let atom_or_string pos s =
+  if is_valid_atom s then Borge_facts.Facts.atom pos s
+  else Borge_facts.Facts.string_ pos s
+
+(** Flatten multi-line text (e.g. printed type signatures) onto one line so
+    each fact remains a single-line sexp (docs/facts.borg, fact-shape). *)
+let flatten_line s =
+  let b = Buffer.create (String.length s) in
+  String.iter
+    (fun c ->
+      match c with
+      | '\n' | '\r' | '\t' -> Buffer.add_char b ' '
+      | c -> Buffer.add_char b c)
+    s;
+  let s = Buffer.contents b in
+  let b = Buffer.create (String.length s) in
+  String.iteri
+    (fun i c ->
+      if c <> ' ' || i = 0 || s.[i - 1] <> ' ' then Buffer.add_char b c)
+    s;
+  String.trim (Buffer.contents b)
+
+let compare_fact (x : Borge_facts.Facts.fact) (y : Borge_facts.Facts.fact) =
+  let c = String.compare x.path y.path in
+  if c <> 0 then c
+  else
+    let c = compare x.pos.line y.pos.line in
+    if c <> 0 then c
+    else
+      let c = compare x.pos.col y.pos.col in
+      if c <> 0 then c
+      else
+        let c = compare x.pos.offset y.pos.offset in
+        if c <> 0 then c
+        else
+          let c = String.compare x.kind y.kind in
+          if c <> 0 then c
+          else
+            String.compare
+              (Borge_facts.Facts.to_string x)
+              (Borge_facts.Facts.to_string y)
+
+(** Canonical deterministic ordering: sorted by path, then source position,
+    then kind and rendered form. *)
+let sort_facts facts = List.sort compare_fact facts
+
+let read_all ic =
+  let buf = Buffer.create 4096 in
+  let chunk = Bytes.create 4096 in
+  let rec loop () =
+    let n = input ic chunk 0 4096 in
+    if n > 0 then begin
+      Buffer.add_subbytes buf chunk 0 n;
+      loop ()
+    end
+  in
+  (try loop () with End_of_file -> ());
+  Buffer.contents buf
+
+(** Invoke an external read-only toolchain/sidecar command directly without
+    shell interpolation, feeding its stdout to [t.extract]. Any spawn error,
+    non-zero exit status, or parse failure degrades to zero facts plus an
+    advisory. *)
+let run_sidecar t ~cmd ~args ~path =
+  let exec () =
+    let env = Unix.environment () in
+    let argv = Array.of_list (cmd :: args) in
+    let ic, oc, ec = Unix.open_process_args_full cmd argv env in
+    close_out_noerr oc;
+    let stdout = read_all ic in
+    let stderr = read_all ec in
+    match Unix.close_process_full (ic, oc, ec) with
+    | Unix.WEXITED 0 -> t.extract ~path stdout
+    | Unix.WEXITED code ->
+        let detail = String.trim stderr in
+        let msg =
+          if detail = "" then Printf.sprintf "%s exited with code %d" cmd code
+          else Printf.sprintf "%s exited with code %d: %s" cmd code detail
+        in
+        failwith msg
+    | Unix.WSIGNALED s ->
+        failwith (Printf.sprintf "%s killed by signal %d" cmd s)
+    | Unix.WSTOPPED s ->
+        failwith (Printf.sprintf "%s stopped by signal %d" cmd s)
+  in
+  match exec () with
+  | facts -> facts
+  | exception exn -> degrade path t.name exn

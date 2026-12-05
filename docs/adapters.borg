@@ -1,5 +1,5 @@
 (project adapters
- (status planned)
+ (status implemented)
  (doc (|
     Adapters turn source into facts. They are the only code that
     knows anything about target languages, and they are strictly
@@ -78,7 +78,7 @@
     |))
  )
  (section other-languages
-  (status planned)
+  (status implemented)
   (execution
    (scope m1)
    (kind code))

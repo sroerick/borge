@@ -402,15 +402,29 @@ let has_convention facts name =
       | _ -> false)
     facts
 
-let collect_facts dir =
+let collect_all_facts ~depth dir =
   let spec = spec_facts dir in
-  if has_convention spec "ocaml-dune" then
-    spec
-    @ Borge_adapters.Dune_facts.collect dir
-    @ Borge_adapters.Ocaml_facts.collect dir
-    @ Borge_adapters.Typedtree_facts.collect
-        ~depth:Borge_adapters.Adapter.Parse dir
-  else spec
+  let ocaml =
+    if has_convention spec "ocaml-dune" then
+      Borge_adapters.Dune_facts.collect dir
+      @ Borge_adapters.Ocaml_facts.collect dir
+      @ Borge_adapters.Typedtree_facts.collect ~depth dir
+    else []
+  in
+  let go =
+    if has_convention spec "go-modules" then
+      Borge_adapters.Go_facts.collect ~depth dir
+    else []
+  in
+  let rust =
+    if has_convention spec "rust-cargo" then
+      Borge_adapters.Rust_facts.collect ~depth dir
+    else []
+  in
+  spec @ ocaml @ go @ rust
+
+let collect_facts dir =
+  collect_all_facts ~depth:Borge_adapters.Adapter.Parse dir
 
 let spec_only_kind = function
   | "section" | "subsection" | "status-value" | "convention" | "inline-edge"
@@ -456,15 +470,7 @@ let adapter_depth = function
   | Borge_rules.Rules.P1 -> Borge_adapters.Adapter.Typed
 
 let build_context ?(depth = Borge_adapters.Adapter.Parse) dir =
-  let spec = spec_facts dir in
-  let facts =
-    if has_convention spec "ocaml-dune" then
-      spec
-      @ Borge_adapters.Dune_facts.collect dir
-      @ Borge_adapters.Ocaml_facts.collect dir
-      @ Borge_adapters.Typedtree_facts.collect ~depth dir
-    else spec
-  in
+  let facts = collect_all_facts ~depth dir in
   {
     Borge_rules.Rules.facts;
     borg_files = Util.find_borg_files dir;
@@ -510,6 +516,9 @@ let run_rule_pack dir only rules quiet json =
 let all_rules =
   Borge_rules.Spec_rules.spec_rules @ Borge_rules.Ocaml_rules.ocaml_rules
 
+let reserved_rule_ids =
+  "user-rules" :: List.map (fun (r : Borge_rules.Rules.rule) -> r.id) all_rules
+
 let rule_arg =
   Arg.(value & opt (some string) None & info ["rule"] ~docv:"ID"
          ~doc:"Run only the rule with this id")
@@ -519,7 +528,17 @@ let check_dir =
          ~doc:"Directory to check")
 
 let check_cmd =
-  let run dir only quiet json = run_rule_pack dir only all_rules quiet json in
+  let run dir only quiet json =
+    let loaded =
+      Borge_rules.User_rules.load_dir ~reserved_ids:reserved_rule_ids dir
+    in
+    let rules =
+      all_rules
+      @ Borge_rules.User_rules.to_rules loaded
+      @ Borge_rules.User_rules.diagnostics_rule loaded
+    in
+    run_rule_pack dir only rules quiet json
+  in
   Cmd.v (Cmd.info "check" ~doc:"run every applicable rule pack")
     Term.(const run $ check_dir $ rule_arg $ quiet $ json_out)
 
@@ -533,10 +552,21 @@ let drift_docs =
 
 let drift_cmd =
   let run dir only modules docs quiet json =
-    let rules =
+    let loaded =
+      Borge_rules.User_rules.load_dir ~reserved_ids:reserved_rule_ids dir
+    in
+    let ocaml =
       Borge_rules.Ocaml_rules.select_drift ~modules ~docs
         Borge_rules.Ocaml_rules.ocaml_rules
     in
+    let code_user_rules =
+      if modules = docs then
+        loaded.rules
+        |> List.filter (fun sr -> not (Borge_rules.User_rules.is_spec_only sr))
+        |> List.map (fun (sr : Borge_rules.User_rules.spec_rule) -> sr.rule)
+      else []
+    in
+    let rules = ocaml @ code_user_rules in
     run_rule_pack dir only rules quiet json
   in
   Cmd.v (Cmd.info "drift" ~doc:"spec-versus-code drift (the OCaml rule pack)")
@@ -545,7 +575,20 @@ let drift_cmd =
 
 let lint_cmd =
   let run dir only quiet json =
-    run_rule_pack dir only Borge_rules.Spec_rules.spec_rules quiet json
+    let loaded =
+      Borge_rules.User_rules.load_dir ~reserved_ids:reserved_rule_ids dir
+    in
+    let spec_user_rules =
+      loaded.rules
+      |> List.filter Borge_rules.User_rules.is_spec_only
+      |> List.map (fun (sr : Borge_rules.User_rules.spec_rule) -> sr.rule)
+    in
+    let rules =
+      Borge_rules.Spec_rules.spec_rules
+      @ spec_user_rules
+      @ Borge_rules.User_rules.diagnostics_rule loaded
+    in
+    run_rule_pack dir only rules quiet json
   in
   Cmd.v (Cmd.info "lint" ~doc:"spec-only rules")
     Term.(const run $ check_dir $ rule_arg $ quiet $ json_out)
@@ -569,6 +612,15 @@ let count_kind facts kind =
   List.length
     (List.filter (fun (f : Borge_facts.Facts.fact) -> f.kind = kind) facts)
 
+let known_stat_kinds =
+  [ "section"; "subsection"; "status-value"; "convention"; "inline-edge";
+    "exports"; "stanza"; "module-binding"; "value-binding"; "type-decl";
+    "exception-decl"; "module-decl"; "open"; "comment";
+    "typed-unit"; "typed-value"; "typed-type";
+    "go-package"; "go-import"; "go-func"; "go-type"; "go-value"; "go-decl";
+    "rust-crate"; "rust-module"; "rust-fn"; "rust-struct"; "rust-enum";
+    "rust-trait"; "rust-type"; "rust-const"; "rust-macro"; "rust-union" ]
+
 let run_stats dir quiet json =
   let ctx = build_context dir in
   let facts = ctx.Borge_rules.Rules.facts in
@@ -583,9 +635,7 @@ let run_stats dir quiet json =
       (fun k ->
         let n = count_kind facts k in
         if n > 0 then Some (k, n) else None)
-      [ "section"; "subsection"; "status-value"; "convention"; "inline-edge";
-        "exports"; "stanza"; "module-binding"; "value-binding"; "type-decl";
-        "exception-decl"; "module-decl"; "open"; "comment" ]
+      known_stat_kinds
   in
   let statuses =
     List.filter_map
@@ -612,9 +662,7 @@ let run_stats dir quiet json =
       (fun k ->
         let n = count_kind facts k in
         if n > 0 then Printf.printf "  %-16s %4d\n" k n)
-      [ "section"; "subsection"; "status-value"; "convention"; "inline-edge";
-        "exports"; "stanza"; "module-binding"; "value-binding"; "type-decl";
-        "exception-decl"; "module-decl"; "open"; "comment" ];
+      known_stat_kinds;
     Printf.printf "\n  spec sections: %d\n" (List.length sections);
     List.iter
       (fun s ->
