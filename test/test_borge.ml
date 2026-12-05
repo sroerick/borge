@@ -468,7 +468,12 @@ let test_dune_facts () =
 
 (* --- adapter contract ---------------------------------------------- *)
 
-let adapters = [ Borge_adapters.Ocaml_facts.adapter; Borge_adapters.Dune_facts.adapter ]
+let adapters =
+  [
+    Borge_adapters.Ocaml_facts.adapter;
+    Borge_adapters.Dune_facts.adapter;
+    Borge_adapters.Typedtree_facts.adapter;
+  ]
 
 let test_adapter_contract () =
   List.iter
@@ -498,7 +503,16 @@ let test_adapter_contract () =
   Alcotest.(check bool) "dune claims dune files" true
     (dune.belongs ~convention:"ocaml-dune" ~path:"lib/dune");
   Alcotest.(check bool) "dune rejects .ml" false
-    (dune.belongs ~convention:"ocaml-dune" ~path:"lib/a.ml")
+    (dune.belongs ~convention:"ocaml-dune" ~path:"lib/a.ml");
+  let typed = Borge_adapters.Typedtree_facts.adapter in
+  Alcotest.(check bool) "typedtree claims .cmt" true
+    (typed.belongs ~convention:"ocaml-dune" ~path:"_build/default/lib/a.cmt");
+  Alcotest.(check bool) "typedtree claims .cmti" true
+    (typed.belongs ~convention:"ocaml-dune" ~path:"_build/default/lib/a.cmti");
+  Alcotest.(check bool) "typedtree rejects .ml" false
+    (typed.belongs ~convention:"ocaml-dune" ~path:"lib/a.ml");
+  Alcotest.(check bool) "typedtree rejects other conventions" false
+    (typed.belongs ~convention:"go-modules" ~path:"_build/default/lib/a.cmt")
 
 (* A failing adapter yields zero facts plus an advisory, never an abort. *)
 let test_adapter_degrades () =
@@ -509,9 +523,88 @@ let test_adapter_degrades () =
         0
         (List.length
            (Borge_adapters.Adapter.run adapter ~path:"broken.src" "( unbalanced")))
-    adapters
+    adapters;
+  (* Typedtree specifically degrades both missing and corrupt .cmt files cleanly. *)
+  let typed = Borge_adapters.Typedtree_facts.adapter in
+  Alcotest.(check int) "typedtree degrades missing .cmt to zero facts" 0
+    (List.length
+       (Borge_adapters.Adapter.run typed ~path:"/nonexistent/missing.cmt" ""));
+  let tmp = Filename.temp_file "borge_bad_" ".cmt" in
+  Fun.protect
+    ~finally:(fun () -> try Sys.remove tmp with _ -> ())
+    (fun () ->
+      Util.write_file tmp "not a valid cmt archive";
+      Alcotest.(check int) "typedtree degrades corrupt .cmt to zero facts" 0
+        (List.length (Borge_adapters.Adapter.run typed ~path:tmp "")))
 
-(* --- rules ---------------------------------------------------------- *)
+(* --- typedtree p1 gating ------------------------------------------- *)
+
+(* dune compiles with -bin-annot, so typed archives exist under _build;
+   the nearest one is enough to prove the p1 extractor really reads cmts. *)
+let cmt_dir () =
+  List.find_opt (fun d -> Util.find_cmt_files d <> [])
+    [ "../lib/adapters"; "../lib/rules"; "../lib/facts"; ".." ]
+
+let fact_kinds facts =
+  List.map (fun (f : Borge_facts.Facts.fact) -> f.kind) facts
+
+let test_rule_depth_requirement () =
+  let rule id depth = { Borge_rules.Rules.id; severity = Warning; depth; run = (fun _ -> []) } in
+  Alcotest.(check bool) "p0-only rules require p0" true
+    (Borge_rules.Rules.required_depth [ rule "a" Borge_rules.Rules.P0 ] = Borge_rules.Rules.P0);
+  Alcotest.(check bool) "one p1 rule raises the requirement" true
+    (Borge_rules.Rules.required_depth
+       [ rule "a" Borge_rules.Rules.P0; rule "b" Borge_rules.Rules.P1 ]
+     = Borge_rules.Rules.P1);
+  (* the shipped packs are p0, so a plain check pays no typed cost *)
+  Alcotest.(check bool) "default rule packs are p0" true
+    (Borge_rules.Rules.required_depth
+       (Borge_rules.Spec_rules.spec_rules @ Borge_rules.Ocaml_rules.ocaml_rules)
+     = Borge_rules.Rules.P0)
+
+let test_typedtree_gating () =
+  let typed = Borge_adapters.Typedtree_facts.adapter in
+  Alcotest.(check string) "typed adapter declares p1" "p1"
+    (Borge_adapters.Adapter.string_of_depth typed.depth);
+  Alcotest.(check bool) "p0 run does not enable the p1 adapter" false
+    (Borge_adapters.Adapter.enabled ~needed:Borge_adapters.Adapter.Parse typed);
+  Alcotest.(check bool) "p1 run enables the p1 adapter" true
+    (Borge_adapters.Adapter.enabled ~needed:Borge_adapters.Adapter.Typed typed);
+  (* Test against the Dune project root (which holds _build/default/...) so we
+     prove find_cmt_files actually discovers archives from a project root! *)
+  let root = project_root () in
+  let dir =
+    if Util.find_cmt_files root <> [] then Some root else cmt_dir ()
+  in
+  match dir with
+  | None -> Alcotest.fail "no .cmt found: dune must build with -bin-annot"
+  | Some dir ->
+      Alcotest.(check int) "p0 run extracts zero typed facts" 0
+        (List.length
+           (Borge_adapters.Typedtree_facts.collect
+              ~depth:Borge_adapters.Adapter.Parse dir));
+      let facts =
+        Borge_adapters.Typedtree_facts.collect
+          ~depth:Borge_adapters.Adapter.Typed dir
+      in
+      let facts2 =
+        Borge_adapters.Typedtree_facts.collect
+          ~depth:Borge_adapters.Adapter.Typed dir
+      in
+      Alcotest.(check bool) "p1 run emits typed facts" true (facts <> []);
+      Alcotest.(check int) "p1 run is deterministic" (List.length facts) (List.length facts2);
+      let kinds = fact_kinds facts in
+      Alcotest.(check bool) "emits typed-unit" true (List.mem "typed-unit" kinds);
+      Alcotest.(check bool) "emits typed-value or typed-type" true
+        (List.mem "typed-value" kinds || List.mem "typed-type" kinds);
+      Alcotest.(check bool) "typed facts name sources, not archives" true
+        (List.for_all
+           (fun (f : Borge_facts.Facts.fact) ->
+             not
+               (Filename.check_suffix f.path ".cmt"
+               || Filename.check_suffix f.path ".cmti"))
+           facts)
+
 
 let test_rule_orphan_section () =
   let facts =
@@ -1307,7 +1400,11 @@ let () =
         [ Alcotest.test_case "contract: predicate, extractor, depth" `Quick
             test_adapter_contract;
           Alcotest.test_case "failure degrades to zero facts" `Quick
-            test_adapter_degrades ] );
+            test_adapter_degrades;
+          Alcotest.test_case "p1 typedtree gating" `Quick
+            test_typedtree_gating;
+          Alcotest.test_case "rule depth requirement" `Quick
+            test_rule_depth_requirement ] );
       ( "rules",
         [ Alcotest.test_case "orphan-section" `Quick test_rule_orphan_section;
           Alcotest.test_case "orphan-section inherits project status" `Quick

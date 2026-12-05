@@ -408,6 +408,8 @@ let collect_facts dir =
     spec
     @ Borge_adapters.Dune_facts.collect dir
     @ Borge_adapters.Ocaml_facts.collect dir
+    @ Borge_adapters.Typedtree_facts.collect
+        ~depth:Borge_adapters.Adapter.Parse dir
   else spec
 
 let spec_only_kind = function
@@ -449,13 +451,18 @@ let facts_cmd =
 (* check / drift / lint                                                *)
 (* ------------------------------------------------------------------ *)
 
-let build_context dir =
+let adapter_depth = function
+  | Borge_rules.Rules.P0 -> Borge_adapters.Adapter.Parse
+  | Borge_rules.Rules.P1 -> Borge_adapters.Adapter.Typed
+
+let build_context ?(depth = Borge_adapters.Adapter.Parse) dir =
   let spec = spec_facts dir in
   let facts =
     if has_convention spec "ocaml-dune" then
       spec
       @ Borge_adapters.Dune_facts.collect dir
       @ Borge_adapters.Ocaml_facts.collect dir
+      @ Borge_adapters.Typedtree_facts.collect ~depth dir
     else spec
   in
   {
@@ -493,8 +500,9 @@ let report_issues ~json issues =
   exit (if errors > 0 then 1 else 0)
 
 let run_rule_pack dir only rules quiet json =
-  let ctx = build_context dir in
   let selected = Borge_rules.Rules.select ?only rules in
+  let depth = adapter_depth (Borge_rules.Rules.required_depth selected) in
+  let ctx = build_context ~depth dir in
   let issues = Borge_rules.Rules.run selected ctx in
   if quiet && issues = [] then exit 0;
   report_issues ~json issues

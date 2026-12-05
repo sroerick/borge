@@ -27,15 +27,14 @@ let skip_dirs =
     "backups";
   ]
 
-(** All regular files under [dir], sorted, skipping build/vcs noise. *)
-let walk_files dir =
+let walk_files_with_skip ~skip dir =
   let rec walk acc path =
     match Sys.readdir path with
     | exception Sys_error _ -> acc
     | entries ->
         Array.fold_left
           (fun acc entry ->
-            if List.mem entry skip_dirs then acc
+            if List.mem entry skip then acc
             else
               let full = Filename.concat path entry in
               if Sys.is_directory full then walk acc full
@@ -44,6 +43,9 @@ let walk_files dir =
   in
   List.sort String.compare (walk [] dir)
 
+(** All regular files under [dir], sorted, skipping build/vcs noise. *)
+let walk_files dir = walk_files_with_skip ~skip:skip_dirs dir
+
 let find_borg_files dir =
   List.filter (fun p -> Filename.check_suffix p ".borg") (walk_files dir)
 
@@ -51,6 +53,23 @@ let find_ocaml_files dir =
   List.filter
     (fun p -> Filename.check_suffix p ".ml" || Filename.check_suffix p ".mli")
     (walk_files dir)
+
+(* .cmt/.cmti archives live under _build/default/ in Dune projects (while
+   skipping _build/.sandbox and vcs/vendor noise). When [dir] itself is
+   already a build subdir containing archives, scan it directly too. *)
+let find_cmt_files dir =
+  let skip_non_build =
+    ".sandbox" :: List.filter (fun d -> d <> "_build") skip_dirs
+  in
+  let build_default = Filename.concat (Filename.concat dir "_build") "default" in
+  let files =
+    if Sys.file_exists build_default && Sys.is_directory build_default then
+      walk_files_with_skip ~skip:skip_non_build build_default
+    else walk_files_with_skip ~skip:skip_non_build dir
+  in
+  List.filter
+    (fun p -> Filename.check_suffix p ".cmt" || Filename.check_suffix p ".cmti")
+    files
 
 let find_dune_files dir =
   List.filter (fun p -> Filename.basename p = "dune") (walk_files dir)

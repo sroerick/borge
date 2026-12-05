@@ -14,12 +14,21 @@ type depth = Parse | Typed
 
 let string_of_depth = function Parse -> "p0" | Typed -> "p1"
 
+let depth_rank = function Parse -> 0 | Typed -> 1
+
 type t = {
   name : string;
   depth : depth;
   belongs : convention:string -> path:string -> bool;
   extract : path:string -> string -> Borge_facts.Facts.fact list;
 }
+
+(** [enabled ~needed t] is whether the rule layer's computed requirement
+    [needed] asks for [t]'s declared depth. Parse-depth adapters run on
+    every run; typed-depth adapters run only when at least one active
+    rule declares p1, so a p0 run pays no p1 cost (docs/adapters.borg,
+    typedtree-layer). *)
+let enabled ~needed (t : t) = depth_rank t.depth <= depth_rank needed
 
 let degrade path name exn =
   Printf.eprintf "advisory: %s: %s adapter failed: %s (zero facts for this file)\n"
