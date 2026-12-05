@@ -1552,6 +1552,20 @@ let test_go_sidecar_and_degradation () =
             (List.length (Borge_adapters.Adapter.run go ~path:"bad.json" bad)))
         [ ""; "{not json"; "123"; {|{"unrelated": true}|} ])
 
+(* Regression test: a sidecar that writes >100 KiB to stderr before writing
+   JSON to stdout must not deadlock on a 64 KiB OS pipe buffer. *)
+let test_sidecar_large_stderr_no_deadlock () =
+  with_temp_dir "borge_sidecar_stderr_" (fun dir ->
+      let sidecar = Filename.concat dir "noisy-go-sidecar.sh" in
+      Util.write_file sidecar
+        (Printf.sprintf
+           "#!/bin/sh\nawk 'BEGIN { for (i = 0; i < 2048; i++) printf \"stderr-line-%%04d-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\\n\", i }' >&2\ncat <<'EOF'\n{\"Dir\":\"%s/pkg\",\"ImportPath\":\"example.com/m/pkg\",\"Name\":\"pkg\",\"GoFiles\":[\"a.go\"],\"Decls\":[{\"kind\":\"func\",\"name\":\"Noisy\",\"file\":\"a.go\",\"line\":1,\"col\":0}]}\nEOF\n"
+           dir);
+      Unix.chmod sidecar 0o755;
+      let facts = Borge_adapters.Go_facts.collect ~sidecar dir in
+      Alcotest.(check int) "noisy sidecar completes and emits facts" 2
+        (List.length facts))
+
 let test_rust_facts_extraction () =
   let sample_a =
     {|{
@@ -1955,7 +1969,7 @@ let test_user_rules_cli_integration () =
 |};
       let st_ok, _ = run_shell_cmd (Printf.sprintf "%s check %s" exe dir) in
       Alcotest.(check bool) "check exits 0 when user rules pass" true (st_ok = Unix.WEXITED 0);
-      (* Malformed user rule -> lint and check report [user-rules] error and exit 1 *)
+      (* Malformed user rule -> lint, check, and drift report [user-rules] error and exit 1 *)
       Util.write_file (Filename.concat dir "demo.borg")
         {|(project demo
  (status implemented)
@@ -1967,7 +1981,61 @@ let test_user_rules_cli_integration () =
       Alcotest.(check bool) "lint exits 1 on malformed user rule" true
         (st_bad = Unix.WEXITED 1);
       Alcotest.(check bool) "lint reports [user-rules] diagnostic" true
-        (substring "[user-rules]" out_bad))
+        (substring "[user-rules]" out_bad);
+      let st_drift_bad, out_drift_bad =
+        run_shell_cmd (Printf.sprintf "%s drift %s" exe dir)
+      in
+      Alcotest.(check bool) "drift exits 1 on malformed user rule" true
+        (st_drift_bad = Unix.WEXITED 1);
+      Alcotest.(check bool) "drift reports [user-rules] diagnostic" true
+        (substring "[user-rules]" out_drift_bad);
+      let st_drift_only, out_drift_only =
+        run_shell_cmd (Printf.sprintf "%s drift --rule user-rules %s" exe dir)
+      in
+      Alcotest.(check bool) "drift --rule user-rules exits 1 on malformed user rule" true
+        (st_drift_only = Unix.WEXITED 1);
+      Alcotest.(check bool) "drift --rule user-rules reports [user-rules]" true
+        (substring "[user-rules]" out_drift_only))
+
+(* Regression test: non-book .borg files such as ocotillo/drift/ocotillo.borg
+   with top-level (rule-pack ...) forms (or nested metadata forms) must not be
+   parsed as project user rules. *)
+let test_user_rules_ignores_non_book_forms () =
+  let rule_pack_src =
+    {|(rule-pack ocotillo
+ (doc (|data, not a borge book|))
+ (no-inline)
+ (rule
+  (id ocotillo.unresolved)
+  (severity error)
+  (query (pending (needs-fact ocotillo.ref) (reason "proposal")))))
+|}
+  in
+  let loaded_pack =
+    Borge_rules.User_rules.load_string ~path:"drift/ocotillo.borg" rule_pack_src
+  in
+  Alcotest.(check int) "rule-pack emits 0 user rules" 0
+    (List.length loaded_pack.rules);
+  Alcotest.(check int) "rule-pack emits 0 user-rule diagnostics" 0
+    (List.length loaded_pack.diagnostics);
+  let nested_book =
+    {|(project demo
+ (status implemented)
+ (metadata (rule (id ignored-in-metadata)))
+ (section s
+  (status implemented)
+  (rule in-section
+   (severity warning)
+   (query (require section)))))
+|}
+  in
+  let loaded_book =
+    Borge_rules.User_rules.load_string ~path:"demo.borg" nested_book
+  in
+  Alcotest.(check int) "section-scoped rule loads, metadata ignored" 1
+    (List.length loaded_book.rules);
+  Alcotest.(check int) "zero diagnostics on book with metadata rule" 0
+    (List.length loaded_book.diagnostics)
 
 let () =
   Alcotest.run "borge"
@@ -2008,6 +2076,8 @@ let () =
             test_go_facts_extraction;
           Alcotest.test_case "go sidecar and degradation" `Quick
             test_go_sidecar_and_degradation;
+          Alcotest.test_case "sidecar >100 KiB stderr does not deadlock" `Quick
+            test_sidecar_large_stderr_no_deadlock;
           Alcotest.test_case "rust facts extraction and determinism" `Quick
             test_rust_facts_extraction;
           Alcotest.test_case "rust sidecar and degradation" `Quick
@@ -2055,6 +2125,8 @@ let () =
             test_user_rules_p1_depth_gating;
           Alcotest.test_case "user rules: malformed rule error handling" `Quick
             test_user_rules_error_handling;
+          Alcotest.test_case "user rules: ignores non-book forms" `Quick
+            test_user_rules_ignores_non_book_forms;
           Alcotest.test_case "user rules: CLI check/lint/drift/json" `Quick
             test_user_rules_cli_integration ] );
         ( "cli",

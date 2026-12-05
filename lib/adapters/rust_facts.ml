@@ -174,7 +174,8 @@ let find_rustdoc_json_files dir =
           Array.to_list entries
           |> List.filter (fun e -> Filename.check_suffix e ".json")
           |> List.map (Filename.concat target_doc)
-          |> List.filter (fun p -> not (Sys.is_directory p))
+          |> List.filter (fun p ->
+                 try not (Sys.is_directory p) with Sys_error _ -> false)
     else []
   in
   List.sort_uniq String.compare (explicit @ target_jsons)

@@ -561,9 +561,10 @@ let drift_cmd =
     in
     let code_user_rules =
       if modules = docs then
-        loaded.rules
-        |> List.filter (fun sr -> not (Borge_rules.User_rules.is_spec_only sr))
-        |> List.map (fun (sr : Borge_rules.User_rules.spec_rule) -> sr.rule)
+        (loaded.rules
+         |> List.filter (fun sr -> not (Borge_rules.User_rules.is_spec_only sr))
+         |> List.map (fun (sr : Borge_rules.User_rules.spec_rule) -> sr.rule))
+        @ Borge_rules.User_rules.diagnostics_rule loaded
       else []
     in
     let rules = ocaml @ code_user_rules in

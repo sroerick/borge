@@ -114,18 +114,45 @@ let compare_fact (x : Borge_facts.Facts.fact) (y : Borge_facts.Facts.fact) =
     then kind and rendered form. *)
 let sort_facts facts = List.sort compare_fact facts
 
-let read_all ic =
-  let buf = Buffer.create 4096 in
+(** Drain [ic] (stdout) and [ec] (stderr) concurrently using [Unix.select]
+    so a sidecar emitting >64 KiB to stderr never blocks on a full pipe
+    buffer while we wait for stdout. *)
+let drain_stdout_stderr ic ec =
+  let out_fd = Unix.descr_of_in_channel ic in
+  let err_fd = Unix.descr_of_in_channel ec in
+  let out_buf = Buffer.create 4096 in
+  let err_buf = Buffer.create 1024 in
   let chunk = Bytes.create 4096 in
-  let rec loop () =
-    let n = input ic chunk 0 4096 in
-    if n > 0 then begin
-      Buffer.add_subbytes buf chunk 0 n;
-      loop ()
-    end
+  let rec loop = function
+    | [] -> ()
+    | fds ->
+        let readable =
+          try
+            let r, _, _ = Unix.select fds [] [] (-1.0) in
+            r
+          with Unix.Unix_error (Unix.EINTR, _, _) -> []
+        in
+        let still_open =
+          List.filter
+            (fun fd ->
+              if not (List.mem fd readable) then true
+              else
+                let rec do_read () =
+                  match Unix.read fd chunk 0 4096 with
+                  | 0 -> false
+                  | n ->
+                      let buf = if fd = out_fd then out_buf else err_buf in
+                      Buffer.add_subbytes buf chunk 0 n;
+                      true
+                  | exception Unix.Unix_error (Unix.EINTR, _, _) -> do_read ()
+                in
+                do_read ())
+            fds
+        in
+        loop still_open
   in
-  (try loop () with End_of_file -> ());
-  Buffer.contents buf
+  loop [ out_fd; err_fd ];
+  (Buffer.contents out_buf, Buffer.contents err_buf)
 
 (** Invoke an external read-only toolchain/sidecar command directly without
     shell interpolation, feeding its stdout to [t.extract]. Any spawn error,
@@ -135,23 +162,31 @@ let run_sidecar t ~cmd ~args ~path =
   let exec () =
     let env = Unix.environment () in
     let argv = Array.of_list (cmd :: args) in
-    let ic, oc, ec = Unix.open_process_args_full cmd argv env in
-    close_out_noerr oc;
-    let stdout = read_all ic in
-    let stderr = read_all ec in
-    match Unix.close_process_full (ic, oc, ec) with
-    | Unix.WEXITED 0 -> t.extract ~path stdout
-    | Unix.WEXITED code ->
-        let detail = String.trim stderr in
-        let msg =
-          if detail = "" then Printf.sprintf "%s exited with code %d" cmd code
-          else Printf.sprintf "%s exited with code %d: %s" cmd code detail
-        in
-        failwith msg
-    | Unix.WSIGNALED s ->
-        failwith (Printf.sprintf "%s killed by signal %d" cmd s)
-    | Unix.WSTOPPED s ->
-        failwith (Printf.sprintf "%s stopped by signal %d" cmd s)
+    let ((ic, oc, ec) as proc) = Unix.open_process_args_full cmd argv env in
+    let closed = ref false in
+    let close_proc () =
+      closed := true;
+      Unix.close_process_full proc
+    in
+    Fun.protect
+      ~finally:(fun () ->
+        if not !closed then (try ignore (close_proc ()) with _ -> ()))
+      (fun () ->
+        close_out_noerr oc;
+        let stdout, stderr = drain_stdout_stderr ic ec in
+        match close_proc () with
+        | Unix.WEXITED 0 -> t.extract ~path stdout
+        | Unix.WEXITED code ->
+            let detail = String.trim stderr in
+            let msg =
+              if detail = "" then Printf.sprintf "%s exited with code %d" cmd code
+              else Printf.sprintf "%s exited with code %d: %s" cmd code detail
+            in
+            failwith msg
+        | Unix.WSIGNALED s ->
+            failwith (Printf.sprintf "%s killed by signal %d" cmd s)
+        | Unix.WSTOPPED s ->
+            failwith (Printf.sprintf "%s stopped by signal %d" cmd s))
   in
   match exec () with
   | facts -> facts

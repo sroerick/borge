@@ -498,17 +498,34 @@ let deduplicate ~reserved_ids rules diagnostics =
     diagnostics = List.sort Rules.compare_issue !diags;
   }
 
-(** Extract all [(rule ...)] stanzas from a parsed [.borg] AST. *)
+(** Extract all [(rule ...)] stanzas directly inside [(project ...)],
+    [(section ...)], and [(subsection ...)] containers of a parsed [.borg]
+    book. Non-book top-level forms (such as [(rule-pack ...)]) and arbitrary
+    metadata subtrees are skipped, and matched [(rule ...)] forms are never
+    recursed into. *)
 let load_file ?(reserved_ids = []) ~path (file : Ast.file) =
   let rules = ref [] in
   let diags = ref [] in
-  Ast.fold_sexps file () (fun () sexp ->
-      match sexp with
-      | Ast.List (_, Ast.Atom (_, "rule") :: _) -> (
-          match parse_rule_stanza ~path sexp with
-          | Ok sr -> rules := sr :: !rules
-          | Error diag -> diags := diag :: !diags)
-      | _ -> ());
+  let rec walk_container children =
+    List.iter
+      (fun child ->
+        match child with
+        | Ast.List (_, Ast.Atom (_, "rule") :: _) -> (
+            match parse_rule_stanza ~path child with
+            | Ok sr -> rules := sr :: !rules
+            | Error diag -> diags := diag :: !diags)
+        | Ast.List (_, Ast.Atom (_, ("section" | "subsection")) :: sub) ->
+            walk_container sub
+        | _ -> ())
+      children
+  in
+  List.iter
+    (fun (swc : Ast.sexp_with_comments) ->
+      match swc.node with
+      | Ast.List (_, Ast.Atom (_, "project") :: children) ->
+          walk_container children
+      | _ -> ())
+    file.top_level;
   deduplicate ~reserved_ids (List.rev !rules) (List.rev !diags)
 
 (** Parse a [.borg] string and extract all [(rule ...)] stanzas. *)
