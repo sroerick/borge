@@ -62,36 +62,40 @@ let emit_value ctx (pat : Typedtree.pattern) =
 
 let emit_type_decl ctx (td : Typedtree.type_declaration) =
   let pos = pos_of_loc td.typ_loc in
-  let manifest =
+  let manifest_node =
     match td.typ_manifest with
-    | Some ct -> type_string ctx.env ct.ctyp_type
-    | None -> "abstract"
+    | Some ct -> s_ pos (type_string ctx.env ct.ctyp_type)
+    | None -> a pos "abstract"
   in
-  emit ctx "typed-type" pos [ a pos td.typ_name.txt; s_ pos manifest ]
+  emit ctx "typed-type" pos [ a pos td.typ_name.txt; manifest_node ]
 
 let structure_facts ctx (str : Typedtree.structure) =
   List.iter
     (fun (item : Typedtree.structure_item) ->
-      match item.str_desc with
+      let item_ctx = { ctx with env = item.str_env } in
+      (match item.str_desc with
       | Typedtree.Tstr_value (_, vbs) ->
           List.iter
-            (fun (vb : Typedtree.value_binding) -> emit_value ctx vb.vb_pat)
+            (fun (vb : Typedtree.value_binding) -> emit_value item_ctx vb.vb_pat)
             vbs
-      | Typedtree.Tstr_type (_, tds) -> List.iter (emit_type_decl ctx) tds
-      | _ -> ())
+      | Typedtree.Tstr_type (_, tds) -> List.iter (emit_type_decl item_ctx) tds
+      | _ -> ());
+      ctx.out <- item_ctx.out)
     str.str_items
 
 let signature_facts ctx (signature : Typedtree.signature) =
   List.iter
     (fun (item : Typedtree.signature_item) ->
-      match item.sig_desc with
+      let item_ctx = { ctx with env = item.sig_env } in
+      (match item.sig_desc with
       | Typedtree.Tsig_value vd ->
           let pos = pos_of_loc vd.val_loc in
-          emit ctx "typed-value" pos
+          emit item_ctx "typed-value" pos
             [ a pos vd.val_name.txt;
-              s_ pos (type_string ctx.env vd.val_val.Types.val_type) ]
-      | Typedtree.Tsig_type (_, tds) -> List.iter (emit_type_decl ctx) tds
-      | _ -> ())
+              s_ pos (type_string item_ctx.env vd.val_val.Types.val_type) ]
+      | Typedtree.Tsig_type (_, tds) -> List.iter (emit_type_decl item_ctx) tds
+      | _ -> ());
+      ctx.out <- item_ctx.out)
     signature.sig_items
 
 (** Facts for one archive's typed annotations. *)
@@ -110,7 +114,7 @@ let of_cmt ~fallback (infos : Cmt_format.cmt_infos) =
   let unit_fact =
     let pos = pos0 in
     Facts.make ~kind:"typed-unit" ~path ~pos
-      ~payload:[ a pos infos.cmt_modname; s_ pos fallback ]
+      ~payload:[ a pos infos.cmt_modname; s_ pos path ]
   in
   unit_fact :: of_annots ~path ~env:infos.cmt_initial_env infos.cmt_annots
 

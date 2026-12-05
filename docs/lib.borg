@@ -170,6 +170,16 @@
    (test "Spec section borge/docs/lib.borg#dune_facts is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
   (doc (|Dune stanza facts, including include_subdirs directives.|))
  )
+ (section typedtree_facts
+  (status implemented)
+  (execution
+   (scope m1)
+   (kind code))
+  (implements lib/adapters/typedtree_facts.ml)
+  (verify
+   (test "Spec section borge/docs/lib.borg#typedtree_facts is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
+  (doc (|Optional p1 typedtree adapter reading .cmt/.cmti archives via compiler-libs Cmt_format for inferred types and signatures; gated on active rule depth.|))
+ )
  (section adapter
   (status implemented)
   (execution
