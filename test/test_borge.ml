@@ -473,6 +473,8 @@ let adapters =
     Borge_adapters.Ocaml_facts.adapter;
     Borge_adapters.Dune_facts.adapter;
     Borge_adapters.Typedtree_facts.adapter;
+    Borge_adapters.Go_facts.adapter;
+    Borge_adapters.Rust_facts.adapter;
   ]
 
 let test_adapter_contract () =
@@ -492,6 +494,8 @@ let test_adapter_contract () =
   (* predicates: convention declaration plus file extension *)
   let ocaml = Borge_adapters.Ocaml_facts.adapter in
   let dune = Borge_adapters.Dune_facts.adapter in
+  let go = Borge_adapters.Go_facts.adapter in
+  let rust = Borge_adapters.Rust_facts.adapter in
   Alcotest.(check bool) "ocaml claims .ml" true
     (ocaml.belongs ~convention:"ocaml-dune" ~path:"lib/a.ml");
   Alcotest.(check bool) "ocaml claims .mli" true
@@ -512,7 +516,46 @@ let test_adapter_contract () =
   Alcotest.(check bool) "typedtree rejects .ml" false
     (typed.belongs ~convention:"ocaml-dune" ~path:"lib/a.ml");
   Alcotest.(check bool) "typedtree rejects other conventions" false
-    (typed.belongs ~convention:"go-modules" ~path:"_build/default/lib/a.cmt")
+    (typed.belongs ~convention:"go-modules" ~path:"_build/default/lib/a.cmt");
+  (* Go and Rust conventions and predicates (docs/adapters.borg, other-languages) *)
+  Alcotest.(check bool) "go claims .go" true
+    (go.belongs ~convention:"go-modules" ~path:"pkg/a.go");
+  Alcotest.(check bool) "go claims go.mod" true
+    (go.belongs ~convention:"go-modules" ~path:"go.mod");
+  Alcotest.(check bool) "go claims .go-facts.json" true
+    (go.belongs ~convention:"go-modules" ~path:"pkg/out.go-facts.json");
+  Alcotest.(check bool) "go rejects ocaml convention" false
+    (go.belongs ~convention:"ocaml-dune" ~path:"pkg/a.go");
+  Alcotest.(check bool) "go rejects .rs" false
+    (go.belongs ~convention:"go-modules" ~path:"src/lib.rs");
+  Alcotest.(check bool) "rust claims .rs" true
+    (rust.belongs ~convention:"rust-cargo" ~path:"src/lib.rs");
+  Alcotest.(check bool) "rust claims Cargo.toml" true
+    (rust.belongs ~convention:"rust-cargo" ~path:"Cargo.toml");
+  Alcotest.(check bool) "rust claims .rustdoc.json" true
+    (rust.belongs ~convention:"rust-cargo" ~path:"doc/crate.rustdoc.json");
+  Alcotest.(check bool) "rust rejects go convention" false
+    (rust.belongs ~convention:"go-modules" ~path:"src/lib.rs");
+  Alcotest.(check bool) "rust rejects .go" false
+    (rust.belongs ~convention:"rust-cargo" ~path:"pkg/a.go");
+  (* Adapter.select dispatches by convention + path + depth *)
+  let names xs = List.map (fun (a : Borge_adapters.Adapter.t) -> a.name) xs in
+  Alcotest.(check (list string)) "select go adapter" [ "go" ]
+    (names
+       (Borge_adapters.Adapter.select ~needed:Borge_adapters.Adapter.Parse
+          ~convention:"go-modules" ~path:"cmd/main.go" adapters));
+  Alcotest.(check (list string)) "select rust adapter" [ "rust" ]
+    (names
+       (Borge_adapters.Adapter.select ~needed:Borge_adapters.Adapter.Parse
+          ~convention:"rust-cargo" ~path:"src/lib.rs" adapters));
+  (* Convention registry carries ocaml-dune, go-modules, rust-cargo *)
+  Alcotest.(check (list string)) "registered conventions"
+    [ "ocaml-dune"; "go-modules"; "rust-cargo" ]
+    (List.map (fun (c : Convention.t) -> c.name) Convention.all);
+  Alcotest.(check bool) "go_modules matches .go" true
+    (Convention.is_component Convention.go_modules "pkg/server.go");
+  Alcotest.(check bool) "rust_cargo matches .rs" true
+    (Convention.is_component Convention.rust_cargo "src/lib.rs")
 
 (* A failing adapter yields zero facts plus an advisory, never an abort. *)
 let test_adapter_degrades () =
@@ -1370,6 +1413,630 @@ let test_deferred_gates () =
   Alcotest.(check bool) "the order section is still in progress"
     true (substring "(section order\n  (status in-progress)" porting)
 
+(* --- other-languages adapters (Go & Rust) --------------------------- *)
+
+let assert_facts_parse_back facts =
+  List.iter
+    (fun f ->
+      let line = Borge_facts.Facts.to_string f in
+      match Borge_lang.Parse.parse_file (line ^ "\n") with
+      | file_ast ->
+          Alcotest.(check int)
+            (Printf.sprintf "single fact form: %s" line)
+            1 (List.length file_ast.top_level)
+      | exception Borge_lang.Error.Parse_error e ->
+          Alcotest.failf "unparseable fact %s: %s" line e.message)
+    facts
+
+let with_temp_dir prefix fn =
+  let dir = Filename.temp_file prefix "" in
+  Sys.remove dir;
+  Unix.mkdir dir 0o755;
+  let rec rm_rf path =
+    if Sys.file_exists path then
+      if Sys.is_directory path then begin
+        Array.iter (fun e -> rm_rf (Filename.concat path e)) (Sys.readdir path);
+        Unix.rmdir path
+      end
+      else Sys.remove path
+  in
+  Fun.protect ~finally:(fun () -> rm_rf dir) (fun () -> fn dir)
+
+let run_shell_cmd cmd =
+  let ic = Unix.open_process_in cmd in
+  let buf = Buffer.create 256 in
+  (try
+     while true do
+       Buffer.add_string buf (input_line ic);
+       Buffer.add_char buf '\n'
+     done
+   with End_of_file -> ());
+  let st = Unix.close_process_in ic in
+  (st, Buffer.contents buf)
+
+let test_go_facts_extraction () =
+  (* Concatenated JSON objects (go list -json ./... shape) with go/types decls *)
+  let sample_a =
+    {|{
+  "Dir": "pkg/api",
+  "ImportPath": "example.com/demo/pkg/api",
+  "Name": "api",
+  "GoFiles": ["server.go", "handler.go"],
+  "Imports": ["net/http", "context"],
+  "Decls": [
+    {"kind": "func", "name": "NewServer", "file": "server.go", "line": 12, "col": 0, "signature": "func(addr string) *Server"},
+    {"kind": "method", "name": "Serve", "file": "server.go", "line": 20, "col": 0, "exported": true, "signature": "func(*Server) error"},
+    {"kind": "struct", "name": "Server", "file": "server.go", "line": 8, "col": 0},
+    {"kind": "const", "name": "defaultPort", "file": "handler.go", "line": 5, "col": 0}
+  ]
+}
+{
+  "Dir": "cmd/demo",
+  "ImportPath": "example.com/demo/cmd/demo",
+  "Name": "main",
+  "GoFiles": ["main.go"],
+  "Imports": ["example.com/demo/pkg/api"]
+}|}
+  in
+  (* Same packages in reversed order, wrapped in {"packages": [...]} *)
+  let sample_b =
+    {|{"packages": [
+  {
+    "Dir": "cmd/demo",
+    "ImportPath": "example.com/demo/cmd/demo",
+    "Name": "main",
+    "GoFiles": ["main.go"],
+    "Imports": ["example.com/demo/pkg/api"]
+  },
+  {
+    "Dir": "pkg/api",
+    "ImportPath": "example.com/demo/pkg/api",
+    "Name": "api",
+    "GoFiles": ["handler.go", "server.go"],
+    "Imports": ["context", "net/http"],
+    "Decls": [
+      {"kind": "const", "name": "defaultPort", "file": "handler.go", "line": 5, "col": 0},
+      {"kind": "method", "name": "Serve", "file": "server.go", "line": 20, "col": 0, "exported": true, "signature": "func(*Server) error"},
+      {"kind": "func", "name": "NewServer", "file": "server.go", "line": 12, "col": 0, "signature": "func(addr string) *Server"},
+      {"kind": "struct", "name": "Server", "file": "server.go", "line": 8, "col": 0}
+    ]
+  }
+]}|}
+  in
+  let facts_a = Borge_adapters.Go_facts.of_json_string ~path:"go-packages.json" sample_a in
+  let facts_b = Borge_adapters.Go_facts.of_json_string ~path:"go-packages.json" sample_b in
+  let rendered_a = List.map Borge_facts.Facts.to_string facts_a in
+  let rendered_b = List.map Borge_facts.Facts.to_string facts_b in
+  Alcotest.(check (list string)) "go facts are deterministic regardless of input order"
+    rendered_a rendered_b;
+  assert_facts_parse_back facts_a;
+  let kinds = fact_kinds facts_a in
+  List.iter
+    (fun k -> Alcotest.(check bool) ("emits " ^ k) true (List.mem k kinds))
+    [ "go-package"; "go-import"; "go-func"; "go-type"; "go-value" ];
+  let joined = String.concat "\n" rendered_a in
+  Alcotest.(check bool) "NewServer exported inferred true" true
+    (substring "NewServer (exported true)" joined);
+  Alcotest.(check bool) "defaultPort exported inferred false" true
+    (substring "defaultPort (kind const) (exported false)" joined)
+
+let test_go_sidecar_and_degradation () =
+  with_temp_dir "borge_go_sidecar_" (fun dir ->
+      let sidecar = Filename.concat dir "mock-go-sidecar.sh" in
+      Util.write_file sidecar
+        (Printf.sprintf
+           "#!/bin/sh\ncat <<'EOF'\n{\"Dir\":\"%s/pkg\",\"ImportPath\":\"example.com/m/pkg\",\"Name\":\"pkg\",\"GoFiles\":[\"a.go\"],\"Decls\":[{\"kind\":\"func\",\"name\":\"Run\",\"file\":\"a.go\",\"line\":3,\"col\":0}]}\nEOF\n"
+           dir);
+      Unix.chmod sidecar 0o755;
+      let facts = Borge_adapters.Go_facts.collect ~sidecar dir in
+      Alcotest.(check int) "sidecar emits package + func" 2 (List.length facts);
+      Alcotest.(check bool) "paths normalized relative to dir" true
+        (List.exists
+           (fun (f : Borge_facts.Facts.fact) -> f.kind = "go-func" && f.path = "pkg/a.go")
+           facts);
+      (* Failing sidecar degrades to zero facts *)
+      let bad_sidecar = Filename.concat dir "fail-sidecar.sh" in
+      Util.write_file bad_sidecar "#!/bin/sh\necho boom >&2\nexit 1\n";
+      Unix.chmod bad_sidecar 0o755;
+      Alcotest.(check int) "failing sidecar degrades to zero facts" 0
+        (List.length (Borge_adapters.Go_facts.collect ~sidecar:bad_sidecar dir));
+      (* Missing sidecar degrades to zero facts *)
+      Alcotest.(check int) "missing sidecar degrades to zero facts" 0
+        (List.length
+           (Borge_adapters.Go_facts.collect ~sidecar:"/nonexistent/go-sidecar" dir));
+      (* Corrupt or unrecognized JSON degrades to zero facts *)
+      let go = Borge_adapters.Go_facts.adapter in
+      List.iter
+        (fun bad ->
+          Alcotest.(check int) ("go degrades: " ^ bad) 0
+            (List.length (Borge_adapters.Adapter.run go ~path:"bad.json" bad)))
+        [ ""; "{not json"; "123"; {|{"unrelated": true}|} ])
+
+(* Regression test: a sidecar that writes >100 KiB to stderr before writing
+   JSON to stdout must not deadlock on a 64 KiB OS pipe buffer. *)
+let test_sidecar_large_stderr_no_deadlock () =
+  with_temp_dir "borge_sidecar_stderr_" (fun dir ->
+      let sidecar = Filename.concat dir "noisy-go-sidecar.sh" in
+      Util.write_file sidecar
+        (Printf.sprintf
+           "#!/bin/sh\nawk 'BEGIN { for (i = 0; i < 2048; i++) printf \"stderr-line-%%04d-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\\n\", i }' >&2\ncat <<'EOF'\n{\"Dir\":\"%s/pkg\",\"ImportPath\":\"example.com/m/pkg\",\"Name\":\"pkg\",\"GoFiles\":[\"a.go\"],\"Decls\":[{\"kind\":\"func\",\"name\":\"Noisy\",\"file\":\"a.go\",\"line\":1,\"col\":0}]}\nEOF\n"
+           dir);
+      Unix.chmod sidecar 0o755;
+      let facts = Borge_adapters.Go_facts.collect ~sidecar dir in
+      Alcotest.(check int) "noisy sidecar completes and emits facts" 2
+        (List.length facts))
+
+let test_rust_facts_extraction () =
+  let sample_a =
+    {|{
+  "root": "0:0:1",
+  "format_version": 33,
+  "crate_version": "0.2.0",
+  "index": {
+    "0:0:1": {
+      "id": "0:0:1",
+      "crate_id": 0,
+      "name": "demo_crate",
+      "span": {"filename": "src/lib.rs", "begin": [1, 0], "end": [40, 1]},
+      "visibility": "public",
+      "docs": "Demo crate docs",
+      "inner": {"module": {"is_crate": true, "items": ["0:1:2", "0:1:3"]}}
+    },
+    "0:1:2": {
+      "id": "0:1:2",
+      "crate_id": 0,
+      "name": "greet",
+      "span": {"filename": "src/lib.rs", "begin": [5, 0], "end": [9, 1]},
+      "visibility": "public",
+      "docs": "Greets caller",
+      "inner": {"function": {}}
+    },
+    "0:1:3": {
+      "id": "0:1:3",
+      "crate_id": 0,
+      "name": "Config",
+      "span": {"filename": "src/config.rs", "begin": [3, 0], "end": [10, 1]},
+      "visibility": "crate",
+      "docs": null,
+      "inner": {"struct": {}}
+    },
+    "0:1:4": {
+      "id": "0:1:4",
+      "crate_id": 0,
+      "name": "Runner",
+      "span": {"filename": "src/lib.rs", "begin": [12, 0], "end": [18, 1]},
+      "visibility": "public",
+      "docs": "Trait doc",
+      "inner": {"trait": {}}
+    },
+    "1:0:99": {
+      "id": "1:0:99",
+      "crate_id": 1,
+      "name": "external_dep_fn",
+      "span": {"filename": "dep/lib.rs", "begin": [1, 0], "end": [2, 1]},
+      "visibility": "public",
+      "docs": null,
+      "inner": {"function": {}}
+    }
+  }
+}|}
+  in
+  (* Reversed index order to prove determinism *)
+  let sample_b =
+    {|{
+  "root": "0:0:1",
+  "format_version": 33,
+  "crate_version": "0.2.0",
+  "index": {
+    "0:1:4": {
+      "id": "0:1:4",
+      "crate_id": 0,
+      "name": "Runner",
+      "span": {"filename": "src/lib.rs", "begin": [12, 0], "end": [18, 1]},
+      "visibility": "public",
+      "docs": "Trait doc",
+      "inner": {"trait": {}}
+    },
+    "0:1:3": {
+      "id": "0:1:3",
+      "crate_id": 0,
+      "name": "Config",
+      "span": {"filename": "src/config.rs", "begin": [3, 0], "end": [10, 1]},
+      "visibility": "crate",
+      "docs": null,
+      "inner": {"struct": {}}
+    },
+    "0:1:2": {
+      "id": "0:1:2",
+      "crate_id": 0,
+      "name": "greet",
+      "span": {"filename": "src/lib.rs", "begin": [5, 0], "end": [9, 1]},
+      "visibility": "public",
+      "docs": "Greets caller",
+      "inner": {"function": {}}
+    },
+    "0:0:1": {
+      "id": "0:0:1",
+      "crate_id": 0,
+      "name": "demo_crate",
+      "span": {"filename": "src/lib.rs", "begin": [1, 0], "end": [40, 1]},
+      "visibility": "public",
+      "docs": "Demo crate docs",
+      "inner": {"module": {"is_crate": true, "items": ["0:1:2", "0:1:3"]}}
+    }
+  }
+}|}
+  in
+  let facts_a = Borge_adapters.Rust_facts.of_json_string ~path:"demo.rustdoc.json" sample_a in
+  let facts_b = Borge_adapters.Rust_facts.of_json_string ~path:"demo.rustdoc.json" sample_b in
+  let rendered_a = List.map Borge_facts.Facts.to_string facts_a in
+  let rendered_b = List.map Borge_facts.Facts.to_string facts_b in
+  Alcotest.(check (list string)) "rust facts are deterministic regardless of index order"
+    rendered_a rendered_b;
+  assert_facts_parse_back facts_a;
+  let kinds = fact_kinds facts_a in
+  List.iter
+    (fun k -> Alcotest.(check bool) ("emits " ^ k) true (List.mem k kinds))
+    [ "rust-crate"; "rust-module"; "rust-fn"; "rust-struct"; "rust-trait" ];
+  let joined = String.concat "\n" rendered_a in
+  Alcotest.(check bool) "filters out external crate_id=1 items" false
+    (substring "external_dep_fn" joined);
+  Alcotest.(check bool) "records doc-exists false on undocumented struct" true
+    (substring "Config (visibility crate) (doc-exists false)" joined)
+
+let test_rust_sidecar_and_degradation () =
+  with_temp_dir "borge_rust_sidecar_" (fun dir ->
+      let target = Filename.concat dir "target" in
+      let target_doc = Filename.concat target "doc" in
+      Unix.mkdir target 0o755;
+      Unix.mkdir target_doc 0o755;
+      Util.write_file (Filename.concat target_doc "demo.json")
+        {|{"root":0,"format_version":33,"index":{"0":{"id":0,"crate_id":0,"name":"demo","span":{"filename":"src/lib.rs","begin":[1,0],"end":[5,1]},"visibility":"public","docs":"hi","inner":{"module":{"is_crate":true}}}}}|};
+      let facts = Borge_adapters.Rust_facts.collect dir in
+      Alcotest.(check int) "target/doc json emits crate + module" 2 (List.length facts);
+      (* Corrupt / missing / non-rustdoc inputs degrade to zero facts *)
+      let rust = Borge_adapters.Rust_facts.adapter in
+      List.iter
+        (fun bad ->
+          Alcotest.(check int) ("rust degrades: " ^ bad) 0
+            (List.length (Borge_adapters.Adapter.run rust ~path:"bad.json" bad)))
+        [ ""; "{bad"; "[]"; {|{"hello":"world"}|} ];
+      Alcotest.(check int) "missing rust sidecar degrades cleanly" 0
+        (List.length
+           (Borge_adapters.Rust_facts.of_sidecar ~sidecar:"/nonexistent/rust-sidecar" dir)))
+
+let test_other_languages_cli_facts () =
+  let exe = "../bin/borge.exe" in
+  with_temp_dir "borge_lang_cli_" (fun dir ->
+      let go_dir = Filename.concat dir "go_proj" in
+      let rs_dir = Filename.concat dir "rs_proj" in
+      Unix.mkdir go_dir 0o755;
+      Unix.mkdir rs_dir 0o755;
+      Util.write_file (Filename.concat go_dir "demo.borg")
+        "(project go-demo\n (status implemented)\n (convention go-modules)\n (no-inline)\n (section api (status implemented) (doc (|api|))))\n";
+      Util.write_file (Filename.concat go_dir "go-packages.json")
+        {|{"Dir":"pkg","ImportPath":"example.com/go-demo/pkg","Name":"pkg","GoFiles":["a.go"],"Decls":[{"kind":"func","name":"Ping","file":"a.go","line":4,"col":0}]}|};
+      let st_go, out_go = run_shell_cmd (Printf.sprintf "%s facts %s" exe go_dir) in
+      Alcotest.(check bool) "borge facts exits 0 on go-modules" true (st_go = Unix.WEXITED 0);
+      Alcotest.(check bool) "emits go-package fact" true (substring "(go-package " out_go);
+      Alcotest.(check bool) "emits go-func fact" true (substring "(go-func " out_go);
+      let rs_target = Filename.concat rs_dir "target" in
+      let rs_doc = Filename.concat rs_target "doc" in
+      Unix.mkdir rs_target 0o755;
+      Unix.mkdir rs_doc 0o755;
+      Util.write_file (Filename.concat rs_dir "demo.borg")
+        "(project rs-demo\n (status implemented)\n (convention rust-cargo)\n (no-inline)\n (section lib (status implemented) (doc (|lib|))))\n";
+      Util.write_file (Filename.concat rs_doc "rs_demo.json")
+        {|{"root":"0:0:1","format_version":33,"index":{"0:0:1":{"id":"0:0:1","crate_id":0,"name":"rs_demo","span":{"filename":"src/lib.rs","begin":[1,0],"end":[4,1]},"visibility":"public","docs":"crate","inner":{"module":{"is_crate":true}}},"0:1:2":{"id":"0:1:2","crate_id":0,"name":"compute","span":{"filename":"src/lib.rs","begin":[3,0],"end":[4,1]},"visibility":"public","docs":null,"inner":{"function":{}}}}}|};
+      let st_rs, out_rs = run_shell_cmd (Printf.sprintf "%s facts %s" exe rs_dir) in
+      Alcotest.(check bool) "borge facts exits 0 on rust-cargo" true (st_rs = Unix.WEXITED 0);
+      Alcotest.(check bool) "emits rust-crate fact" true (substring "(rust-crate " out_rs);
+      Alcotest.(check bool) "emits rust-fn fact" true (substring "(rust-fn " out_rs))
+
+(* --- user-defined rules (docs/rules.borg, user-rules) --------------- *)
+
+let test_user_rules_forbid_and_predicates () =
+  let spec =
+    {|(project demo
+ (status implemented)
+ (rule no-undocumented-sections
+  (severity warning)
+  (query (forbid section (where (has doc-exists false) (not (name exempt)))))
+  (message "section {name} in {path} lacks doc ({kind})"))
+ (rule no-obj-open
+  (severity error)
+  (query (forbid open (name Obj) (path-prefix "lib/") (path-suffix ".ml"))))
+ (rule no-secret-payload
+  (severity error)
+  (query (forbid value-binding (and (has rec true) (payload-contains "secret"))))))
+|}
+  in
+  let loaded = Borge_rules.User_rules.load_string ~path:"demo.borg" spec in
+  Alcotest.(check int) "zero load diagnostics" 0 (List.length loaded.diagnostics);
+  Alcotest.(check int) "three compiled rules" 3 (List.length loaded.rules);
+  let facts =
+    [
+      fact "section" "docs/a.borg" (pos 4 1)
+        [ atom "alpha"; lst [ atom "doc-exists"; atom "false" ] ];
+      fact "section" "docs/a.borg" (pos 8 1)
+        [ atom "exempt"; lst [ atom "doc-exists"; atom "false" ] ];
+      fact "section" "docs/a.borg" (pos 12 1)
+        [ atom "beta"; lst [ atom "doc-exists"; atom "true" ] ];
+      fact "open" "lib/bad.ml" (pos 2 0) [ atom "Obj" ];
+      fact "open" "test/ok.ml" (pos 2 0) [ atom "Obj" ];
+      fact "value-binding" "lib/bad.ml" (pos 9 0)
+        [ atom "secret_fn"; lst [ atom "rec"; atom "true" ] ];
+    ]
+  in
+  let rules = Borge_rules.User_rules.to_rules loaded in
+  let issues = Borge_rules.Rules.run rules (ctx_of facts) in
+  let issues2 = Borge_rules.Rules.run rules (ctx_of facts) in
+  Alcotest.(check (list string)) "deterministic issue ordering"
+    (List.map Borge_rules.Rules.format_issue issues)
+    (List.map Borge_rules.Rules.format_issue issues2);
+  Alcotest.(check int) "three issues fired" 3 (List.length issues);
+  let msgs = List.map (fun (i : Borge_rules.Rules.issue) -> i.message) issues in
+  Alcotest.(check bool) "placeholder expansion in custom message" true
+    (List.mem "section alpha in docs/a.borg lacks doc (section)" msgs);
+  (* Passing case: clean facts yield zero issues *)
+  let clean_facts =
+    [
+      fact "section" "docs/a.borg" (pos 12 1)
+        [ atom "beta"; lst [ atom "doc-exists"; atom "true" ] ];
+      fact "open" "lib/ok.ml" (pos 2 0) [ atom "Printf" ];
+    ]
+  in
+  Alcotest.(check int) "clean facts produce zero issues" 0
+    (List.length (Borge_rules.Rules.run rules (ctx_of clean_facts)))
+
+let test_user_rules_require_count_and_combinators () =
+  let spec =
+    {|(project demo
+ (status implemented)
+ (rule need-convention
+  (severity error)
+  (query (require convention))
+  (message "missing convention declaration"))
+ (rule bounded-sections
+  (severity warning)
+  (query (count section (min 1) (max 2))))
+ (rule exact-exports-or-convention
+  (severity error)
+  (query (or (count exports (eq 1)) (require convention (name go-modules)))))
+ (rule combined-and
+  (severity warning)
+  (query (and (require section (has-key status)) (forbid section (has status deprecated))))))
+|}
+  in
+  let loaded = Borge_rules.User_rules.load_string ~path:"demo.borg" spec in
+  Alcotest.(check int) "zero load diagnostics" 0 (List.length loaded.diagnostics);
+  let rules = Borge_rules.User_rules.to_rules loaded in
+  (* Failing case: no convention, 3 sections (one deprecated), 0 exports *)
+  let bad_facts =
+    [
+      fact "section" "a.borg" (pos 1 1) [ atom "s1"; lst [ atom "status"; atom "planned" ] ];
+      fact "section" "a.borg" (pos 2 1) [ atom "s2"; lst [ atom "status"; atom "planned" ] ];
+      fact "section" "a.borg" (pos 3 1) [ atom "s3"; lst [ atom "status"; atom "deprecated" ] ];
+    ]
+  in
+  let bad_issues = Borge_rules.Rules.run rules (ctx_of bad_facts) in
+  Alcotest.(check int) "all four rules fire" 4 (List.length bad_issues);
+  (* Passing case: go-modules convention + 1 implemented section *)
+  let good_facts =
+    [
+      fact "convention" "a.borg" (pos 2 1) [ atom "go-modules" ];
+      fact "section" "a.borg" (pos 4 1) [ atom "s1"; lst [ atom "status"; atom "implemented" ] ];
+    ]
+  in
+  Alcotest.(check int) "all four rules pass" 0
+    (List.length (Borge_rules.Rules.run rules (ctx_of good_facts)))
+
+let test_user_rules_p1_depth_gating () =
+  let spec =
+    {|(project demo
+ (status implemented)
+ (rule require-typed
+  (severity error)
+  (depth p1)
+  (query (require typed-unit))))
+|}
+  in
+  let loaded = Borge_rules.User_rules.load_string ~path:"demo.borg" spec in
+  Alcotest.(check int) "zero diagnostics" 0 (List.length loaded.diagnostics);
+  let rules = Borge_rules.User_rules.to_rules loaded in
+  Alcotest.(check bool) "p1 user rule raises required_depth to P1" true
+    (Borge_rules.Rules.required_depth rules = Borge_rules.Rules.P1);
+  Alcotest.(check bool) "p1 user rule is not spec-only" false
+    (Borge_rules.User_rules.is_spec_only (List.hd loaded.rules));
+  let root = project_root () in
+  let dir = if Util.find_cmt_files root <> [] then Some root else cmt_dir () in
+  match dir with
+  | None -> Alcotest.fail "no .cmt found for p1 user rule test"
+  | Some d ->
+      let typed =
+        Borge_adapters.Typedtree_facts.collect ~depth:Borge_adapters.Adapter.Typed d
+      in
+      Alcotest.(check int) "p1 user rule passes when typed facts exist" 0
+        (List.length (Borge_rules.Rules.run rules (ctx_of typed)));
+      Alcotest.(check int) "p1 user rule fires when typed facts absent" 1
+        (List.length (Borge_rules.Rules.run rules (ctx_of [])))
+
+let test_user_rules_error_handling () =
+  let malformed_spec =
+    {|(project bad-rules
+ (status implemented)
+ (rule)
+ (rule missing-sev (query (require section)))
+ (rule bad-sev (severity critical) (query (require section)))
+ (rule bad-depth (severity error) (depth p9) (query (require section)))
+ (rule missing-query (severity error))
+ (rule bad-op (severity error) (query (bogus section)))
+ (rule bad-pred (severity error) (query (forbid section (unknown-pred x))))
+ (rule bad-count-no-bound (severity error) (query (count section)))
+ (rule bad-count-int (severity error) (query (count section (max nope))))
+ (rule unknown-clause (severity error) (bogus 1) (query (require section)))
+ (rule valid-one (severity warning) (query (require section)))
+ (rule valid-one (severity warning) (query (require section)))
+ (rule orphan-section (severity error) (query (require section))))
+|}
+  in
+  let loaded =
+    Borge_rules.User_rules.load_string ~reserved_ids:[ "orphan-section" ]
+      ~path:"bad.borg" malformed_spec
+  in
+  Alcotest.(check int) "only the first valid-one compiles" 1 (List.length loaded.rules);
+  Alcotest.(check int) "all 12 malformed/duplicate/colliding rules diagnosed" 12
+    (List.length loaded.diagnostics);
+  Alcotest.(check bool) "all diagnostics are Error severity under user-rules" true
+    (List.for_all
+       (fun (d : Borge_rules.Rules.issue) ->
+         d.rule = "user-rules" && d.severity = Borge_rules.Rules.Error && d.path = "bad.borg")
+       loaded.diagnostics)
+
+let test_user_rules_cli_integration () =
+  let exe = "../bin/borge.exe" in
+  with_temp_dir "borge_user_rules_cli_" (fun dir ->
+      Util.write_file (Filename.concat dir "README.md") "# Demo\n";
+      Util.write_file (Filename.concat dir "dune-project") "(lang dune 3.0)\n(name demo)\n";
+      Util.write_file (Filename.concat dir "dune") "(library (name demo) (modules foo))\n";
+      Util.write_file (Filename.concat dir "foo.ml") "open Obj\nlet x = 1\n";
+      Util.write_file (Filename.concat dir "demo.borg")
+        {|(project demo
+ (status implemented)
+ (convention ocaml-dune)
+ (no-inline)
+ (section foo
+  (status planned)
+  (doc (|foo module|)))
+ (rule forbid-planned
+  (severity error)
+  (query (forbid section (has status planned)))
+  (message "section {name} must not stay planned"))
+ (rule forbid-obj
+  (severity error)
+  (query (forbid open (name Obj)))
+  (message "do not open Obj")))
+|};
+      (* check runs both spec and code user rules and exits 1 *)
+      let st_check, out_check = run_shell_cmd (Printf.sprintf "%s check %s" exe dir) in
+      Alcotest.(check bool) "check exits 1 on firing error user rules" true
+        (st_check = Unix.WEXITED 1);
+      Alcotest.(check bool) "check fires forbid-planned" true
+        (substring "[forbid-planned]" out_check);
+      Alcotest.(check bool) "check fires forbid-obj" true
+        (substring "[forbid-obj]" out_check);
+      (* lint runs spec-only user rule, not code user rule *)
+      let st_lint, out_lint = run_shell_cmd (Printf.sprintf "%s lint %s" exe dir) in
+      Alcotest.(check bool) "lint exits 1 on spec user rule" true
+        (st_lint = Unix.WEXITED 1);
+      Alcotest.(check bool) "lint fires forbid-planned" true
+        (substring "[forbid-planned]" out_lint);
+      Alcotest.(check bool) "lint omits code-only forbid-obj" false
+        (substring "[forbid-obj]" out_lint);
+      (* drift runs code user rule, not spec-only user rule *)
+      let st_drift, out_drift = run_shell_cmd (Printf.sprintf "%s drift %s" exe dir) in
+      Alcotest.(check bool) "drift exits 1 on code user rule" true
+        (st_drift = Unix.WEXITED 1);
+      Alcotest.(check bool) "drift fires forbid-obj" true
+        (substring "[forbid-obj]" out_drift);
+      Alcotest.(check bool) "drift omits spec-only forbid-planned" false
+        (substring "[forbid-planned]" out_drift);
+      (* --rule selects one user rule cleanly, --json parses cleanly *)
+      let st_one, out_one =
+        run_shell_cmd (Printf.sprintf "%s check --rule forbid-obj --json %s" exe dir)
+      in
+      Alcotest.(check bool) "check --rule forbid-obj exits 1" true (st_one = Unix.WEXITED 1);
+      ignore (Yojson.Safe.from_string out_one);
+      Alcotest.(check bool) "json includes forbid-obj" true (substring "forbid-obj" out_one);
+      Alcotest.(check bool) "json excludes forbid-planned" false
+        (substring "forbid-planned" out_one);
+      (* Fix both violations -> check exits 0 *)
+      Util.write_file (Filename.concat dir "foo.ml") "let x = 1\n";
+      Util.write_file (Filename.concat dir "demo.borg")
+        {|(project demo
+ (status implemented)
+ (convention ocaml-dune)
+ (no-inline)
+ (section foo
+  (status implemented)
+  (doc (|foo module|)))
+ (rule forbid-planned
+  (severity error)
+  (query (forbid section (has status planned))))
+ (rule forbid-obj
+  (severity error)
+  (query (forbid open (name Obj)))))
+|};
+      let st_ok, _ = run_shell_cmd (Printf.sprintf "%s check %s" exe dir) in
+      Alcotest.(check bool) "check exits 0 when user rules pass" true (st_ok = Unix.WEXITED 0);
+      (* Malformed user rule -> lint, check, and drift report [user-rules] error and exit 1 *)
+      Util.write_file (Filename.concat dir "demo.borg")
+        {|(project demo
+ (status implemented)
+ (no-inline)
+ (section foo (status implemented) (doc (|foo|)))
+ (rule broken (severity bogus) (query (require section))))
+|};
+      let st_bad, out_bad = run_shell_cmd (Printf.sprintf "%s lint %s" exe dir) in
+      Alcotest.(check bool) "lint exits 1 on malformed user rule" true
+        (st_bad = Unix.WEXITED 1);
+      Alcotest.(check bool) "lint reports [user-rules] diagnostic" true
+        (substring "[user-rules]" out_bad);
+      let st_drift_bad, out_drift_bad =
+        run_shell_cmd (Printf.sprintf "%s drift %s" exe dir)
+      in
+      Alcotest.(check bool) "drift exits 1 on malformed user rule" true
+        (st_drift_bad = Unix.WEXITED 1);
+      Alcotest.(check bool) "drift reports [user-rules] diagnostic" true
+        (substring "[user-rules]" out_drift_bad);
+      let st_drift_only, out_drift_only =
+        run_shell_cmd (Printf.sprintf "%s drift --rule user-rules %s" exe dir)
+      in
+      Alcotest.(check bool) "drift --rule user-rules exits 1 on malformed user rule" true
+        (st_drift_only = Unix.WEXITED 1);
+      Alcotest.(check bool) "drift --rule user-rules reports [user-rules]" true
+        (substring "[user-rules]" out_drift_only))
+
+(* Regression test: non-book .borg files such as ocotillo/drift/ocotillo.borg
+   with top-level (rule-pack ...) forms (or nested metadata forms) must not be
+   parsed as project user rules. *)
+let test_user_rules_ignores_non_book_forms () =
+  let rule_pack_src =
+    {|(rule-pack ocotillo
+ (doc (|data, not a borge book|))
+ (no-inline)
+ (rule
+  (id ocotillo.unresolved)
+  (severity error)
+  (query (pending (needs-fact ocotillo.ref) (reason "proposal")))))
+|}
+  in
+  let loaded_pack =
+    Borge_rules.User_rules.load_string ~path:"drift/ocotillo.borg" rule_pack_src
+  in
+  Alcotest.(check int) "rule-pack emits 0 user rules" 0
+    (List.length loaded_pack.rules);
+  Alcotest.(check int) "rule-pack emits 0 user-rule diagnostics" 0
+    (List.length loaded_pack.diagnostics);
+  let nested_book =
+    {|(project demo
+ (status implemented)
+ (metadata (rule (id ignored-in-metadata)))
+ (section s
+  (status implemented)
+  (rule in-section
+   (severity warning)
+   (query (require section)))))
+|}
+  in
+  let loaded_book =
+    Borge_rules.User_rules.load_string ~path:"demo.borg" nested_book
+  in
+  Alcotest.(check int) "section-scoped rule loads, metadata ignored" 1
+    (List.length loaded_book.rules);
+  Alcotest.(check int) "zero diagnostics on book with metadata rule" 0
+    (List.length loaded_book.diagnostics)
+
 let () =
   Alcotest.run "borge"
     [ ( "language",
@@ -1404,7 +2071,19 @@ let () =
           Alcotest.test_case "p1 typedtree gating" `Quick
             test_typedtree_gating;
           Alcotest.test_case "rule depth requirement" `Quick
-            test_rule_depth_requirement ] );
+            test_rule_depth_requirement;
+          Alcotest.test_case "go facts extraction and determinism" `Quick
+            test_go_facts_extraction;
+          Alcotest.test_case "go sidecar and degradation" `Quick
+            test_go_sidecar_and_degradation;
+          Alcotest.test_case "sidecar >100 KiB stderr does not deadlock" `Quick
+            test_sidecar_large_stderr_no_deadlock;
+          Alcotest.test_case "rust facts extraction and determinism" `Quick
+            test_rust_facts_extraction;
+          Alcotest.test_case "rust sidecar and degradation" `Quick
+            test_rust_sidecar_and_degradation;
+          Alcotest.test_case "other-languages CLI facts" `Quick
+            test_other_languages_cli_facts ] );
       ( "rules",
         [ Alcotest.test_case "orphan-section" `Quick test_rule_orphan_section;
           Alcotest.test_case "orphan-section inherits project status" `Quick
@@ -1437,7 +2116,19 @@ let () =
           Alcotest.test_case "drift --modules/--docs filters" `Quick
             test_drift_filters;
           Alcotest.test_case "drift --modules/--docs CLI" `Quick
-            test_drift_cli_flags ] );
+            test_drift_cli_flags;
+          Alcotest.test_case "user rules: forbid and predicates" `Quick
+            test_user_rules_forbid_and_predicates;
+          Alcotest.test_case "user rules: require, count, combinators" `Quick
+            test_user_rules_require_count_and_combinators;
+          Alcotest.test_case "user rules: p1 depth gating" `Quick
+            test_user_rules_p1_depth_gating;
+          Alcotest.test_case "user rules: malformed rule error handling" `Quick
+            test_user_rules_error_handling;
+          Alcotest.test_case "user rules: ignores non-book forms" `Quick
+            test_user_rules_ignores_non_book_forms;
+          Alcotest.test_case "user rules: CLI check/lint/drift/json" `Quick
+            test_user_rules_cli_integration ] );
         ( "cli",
           [ Alcotest.test_case "count sections" `Quick test_count_sections;
             Alcotest.test_case "json stable" `Quick test_json_stable;

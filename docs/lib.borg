@@ -180,6 +180,26 @@
    (test "Spec section borge/docs/lib.borg#typedtree_facts is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
   (doc (|Optional p1 typedtree adapter reading .cmt/.cmti archives via compiler-libs Cmt_format for inferred types and signatures; gated on active rule depth.|))
  )
+ (section go_facts
+  (status implemented)
+  (execution
+   (scope m1)
+   (kind code))
+  (implements lib/adapters/go_facts.ml)
+  (verify
+   (test "Spec section borge/docs/lib.borg#go_facts is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
+  (doc (|Go adapter (docs/adapters.borg, other-languages): wraps go/packages and go/types sidecar or toolchain JSON output under the go-modules convention via the read-only adapter contract, degrading failures to zero facts plus an advisory.|))
+ )
+ (section rust_facts
+  (status implemented)
+  (execution
+   (scope m1)
+   (kind code))
+  (implements lib/adapters/rust_facts.ml)
+  (verify
+   (test "Spec section borge/docs/lib.borg#rust_facts is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
+  (doc (|Rust adapter (docs/adapters.borg, other-languages): wraps rustdoc JSON output under the rust-cargo convention via the read-only adapter contract, degrading failures to zero facts plus an advisory.|))
+ )
  (section adapter
   (status implemented)
   (execution
@@ -217,6 +237,16 @@
    (test "Spec section borge/docs/lib.borg#ocaml_rules is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
   (doc (|module-has-spec, surface-drift, orphan-source, export-has-doc.|))
  )
+ (section user_rules
+  (status implemented)
+  (execution
+   (scope m1)
+   (kind code))
+  (implements lib/rules/user_rules.ml)
+  (verify
+   (test "Spec section borge/docs/lib.borg#user_rules is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
+  (doc (|Project-local (rule ...) stanza loader and query evaluator (docs/rules.borg, user-rules): compiles spec-declared rules into the standard Rules.rule contract with deterministic diagnostics on malformed stanzas.|))
+ )
  (section convention
   (status implemented)
   (execution
@@ -224,7 +254,7 @@
    (kind code))
   (verify
    (test "Spec section borge/docs/lib.borg#convention is implemented and verified; project gate (sh borge/scripts/check.sh) passes."))
-  (doc (|Minimal convention record (ocaml-dune) and root-spec declaration lookup.|))
+  (doc (|Convention records (ocaml-dune, go-modules, rust-cargo) and root-spec declaration lookup.|))
  )
  (section book_structure
   (status implemented)

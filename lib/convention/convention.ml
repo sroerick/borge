@@ -1,9 +1,9 @@
 (** Convention dispatch: what a language's project looks like.
 
-    Minimal for borge 2 stage 6: the OCaml/dune convention plus the
-    declaration seam ((convention NAME) in the root spec). Adapters
-    consume the same declaration; Go and Rust conventions arrive with
-    their adapters (docs/adapters.borg, other-languages). *)
+    Provides the built-in conventions (ocaml-dune, go-modules, rust-cargo)
+    and the declaration seam ((convention NAME) in the root spec).
+    Adapters consume the same declaration (docs/adapters.borg,
+    other-languages). *)
 
 type t = {
   name : string;
@@ -24,9 +24,31 @@ let ocaml_dune =
         "TODO.md"; "CHANGELOG.md"; "dune-project"; "dune" ];
   }
 
+let go_modules =
+  {
+    name = "go-modules";
+    component_ext = [ ".go" ];
+    interface_ext = None;
+    excluded_dirs = [ "vendor"; ".git" ];
+    conventional_files =
+      [ "README"; "README.md"; "LICENSE"; "LICENSE.md"; "AGENTS.md";
+        "TODO.md"; "CHANGELOG.md"; "go.mod"; "go.sum" ];
+  }
+
+let rust_cargo =
+  {
+    name = "rust-cargo";
+    component_ext = [ ".rs" ];
+    interface_ext = None;
+    excluded_dirs = [ "target"; ".git" ];
+    conventional_files =
+      [ "README"; "README.md"; "LICENSE"; "LICENSE.md"; "AGENTS.md";
+        "TODO.md"; "CHANGELOG.md"; "Cargo.toml"; "Cargo.lock" ];
+  }
+
 let default = ocaml_dune
 
-let all = [ ocaml_dune ]
+let all = [ ocaml_dune; go_modules; rust_cargo ]
 
 let of_string s = List.find_opt (fun c -> c.name = s) all
 

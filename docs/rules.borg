@@ -1,5 +1,5 @@
 (project rules
- (status planned)
+ (status implemented)
  (doc (|
     Rules are queries over facts. Everything 1.0 called check, drift,
     lint, or stats is a rule or a small pack of rules here.
@@ -90,7 +90,7 @@
     |))
  )
  (section user-rules
-  (status planned)
+  (status implemented)
   (execution
    (scope m1)
    (kind code))
