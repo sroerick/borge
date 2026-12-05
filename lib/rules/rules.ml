@@ -54,6 +54,13 @@ let compare_issue (a : issue) (b : issue) =
         let c = compare a.rule b.rule in
         if c <> 0 then c else compare a.message b.message
 
+(** The deepest fact depth the selected rules declare. Rule depth
+    requirements are computed here, before adapters run, so p1 adapters
+    execute only when a rule will consume typed facts (docs/adapters.borg,
+    typedtree-layer). *)
+let required_depth rules =
+  if List.exists (fun r -> r.depth = P1) rules then P1 else P0
+
 let run rules ctx =
   List.concat_map (fun r -> r.run ctx) rules |> List.sort compare_issue
 

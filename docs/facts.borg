@@ -81,9 +81,18 @@
       (open PATH pos MODULE)
       (comment PATH pos TEXT)
 
-      Typedtree depth (.cmt) is a later opt-in layer; any fact kind
-      that needs type information is declared here first and gated
-      per docs/adapters.borg.
+      Typedtree depth (.cmt/.cmti) is the opt-in p1 layer
+      (lib/adapters/typedtree_facts.ml): compiler-libs Cmt_format gives
+      inferred types and real signatures, declared here first and gated
+      per docs/adapters.borg#typedtree-layer. Vocabulary (p1):
+      (typed-unit PATH pos MODNAME SOURCE)
+      (typed-value PATH pos NAME TYPE)
+      (typed-type PATH pos NAME MANIFEST)
+
+        TYPE is the printed type scheme of the binding (inferred when the
+        source carries no annotation), MANIFEST the printed manifest of a
+        type declaration or the atom abstract. These facts are emitted
+        only when at least one active rule declares depth p1.
     |))
  )
  (section dune-facts

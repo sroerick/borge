@@ -52,6 +52,11 @@ let find_ocaml_files dir =
     (fun p -> Filename.check_suffix p ".ml" || Filename.check_suffix p ".mli")
     (walk_files dir)
 
+let find_cmt_files dir =
+  List.filter
+    (fun p -> Filename.check_suffix p ".cmt" || Filename.check_suffix p ".cmti")
+    (walk_files dir)
+
 let find_dune_files dir =
   List.filter (fun p -> Filename.basename p = "dune") (walk_files dir)
 

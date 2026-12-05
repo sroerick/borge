@@ -511,7 +511,63 @@ let test_adapter_degrades () =
            (Borge_adapters.Adapter.run adapter ~path:"broken.src" "( unbalanced")))
     adapters
 
-(* --- rules ---------------------------------------------------------- *)
+(* --- typedtree p1 gating ------------------------------------------- *)
+
+(* dune compiles with -bin-annot, so typed archives exist under _build;
+   the nearest one is enough to prove the p1 extractor really reads cmts. *)
+let cmt_dir () =
+  List.find_opt (fun d -> Util.find_cmt_files d <> [])
+    [ "../lib/adapters"; "../lib/rules"; "../lib/facts"; ".." ]
+
+let fact_kinds facts =
+  List.map (fun (f : Borge_facts.Facts.fact) -> f.kind) facts
+
+let test_rule_depth_requirement () =
+  let rule id depth = { Borge_rules.Rules.id; severity = Warning; depth; run = (fun _ -> []) } in
+  Alcotest.(check bool) "p0-only rules require p0" true
+    (Borge_rules.Rules.required_depth [ rule "a" Borge_rules.Rules.P0 ] = Borge_rules.Rules.P0);
+  Alcotest.(check bool) "one p1 rule raises the requirement" true
+    (Borge_rules.Rules.required_depth
+       [ rule "a" Borge_rules.Rules.P0; rule "b" Borge_rules.Rules.P1 ]
+     = Borge_rules.Rules.P1);
+  (* the shipped packs are p0, so a plain check pays no typed cost *)
+  Alcotest.(check bool) "default rule packs are p0" true
+    (Borge_rules.Rules.required_depth
+       (Borge_rules.Spec_rules.spec_rules @ Borge_rules.Ocaml_rules.ocaml_rules)
+     = Borge_rules.Rules.P0)
+
+let test_typedtree_gating () =
+  let typed = Borge_adapters.Typedtree_facts.adapter in
+  Alcotest.(check string) "typed adapter declares p1" "p1"
+    (Borge_adapters.Adapter.string_of_depth typed.depth);
+  Alcotest.(check bool) "p0 run does not enable the p1 adapter" false
+    (Borge_adapters.Adapter.enabled ~needed:Borge_adapters.Adapter.Parse typed);
+  Alcotest.(check bool) "p1 run enables the p1 adapter" true
+    (Borge_adapters.Adapter.enabled ~needed:Borge_adapters.Adapter.Typed typed);
+  match cmt_dir () with
+  | None -> Alcotest.fail "no .cmt found: dune must build with -bin-annot"
+  | Some dir ->
+      Alcotest.(check int) "p0 run extracts zero typed facts" 0
+        (List.length
+           (Borge_adapters.Typedtree_facts.collect
+              ~depth:Borge_adapters.Adapter.Parse dir));
+      let facts =
+        Borge_adapters.Typedtree_facts.collect
+          ~depth:Borge_adapters.Adapter.Typed dir
+      in
+      Alcotest.(check bool) "p1 run emits typed facts" true (facts <> []);
+      let kinds = fact_kinds facts in
+      Alcotest.(check bool) "emits typed-unit" true (List.mem "typed-unit" kinds);
+      Alcotest.(check bool) "emits typed-value or typed-type" true
+        (List.mem "typed-value" kinds || List.mem "typed-type" kinds);
+      Alcotest.(check bool) "typed facts name sources, not archives" true
+        (List.for_all
+           (fun (f : Borge_facts.Facts.fact) ->
+             not
+               (Filename.check_suffix f.path ".cmt"
+               || Filename.check_suffix f.path ".cmti"))
+           facts)
+
 
 let test_rule_orphan_section () =
   let facts =
@@ -1307,7 +1363,11 @@ let () =
         [ Alcotest.test_case "contract: predicate, extractor, depth" `Quick
             test_adapter_contract;
           Alcotest.test_case "failure degrades to zero facts" `Quick
-            test_adapter_degrades ] );
+            test_adapter_degrades;
+          Alcotest.test_case "p1 typedtree gating" `Quick
+            test_typedtree_gating;
+          Alcotest.test_case "rule depth requirement" `Quick
+            test_rule_depth_requirement ] );
       ( "rules",
         [ Alcotest.test_case "orphan-section" `Quick test_rule_orphan_section;
           Alcotest.test_case "orphan-section inherits project status" `Quick
